@@ -6,6 +6,16 @@ module "timer" {
   project_name      = "timer"
 }
 
+module "bidoo" {
+  source            = "./modules/project"
+  gitlab_project_id = 89480709
+  registry_server   = var.registry_server
+  domain_name       = var.domain_name
+  project_name      = "bidoo"
+}
+
+
+
 module "timer-dev-argocd" {
   source = "./modules/argocd/application-helm"
 
@@ -92,6 +102,14 @@ module "cheap-argocd" {
   source = "./modules/argocd/application-helm"
 
   application_name = "cheap"
+  environment      = "prod"
+}
+
+
+module "bidoo-argocd" {
+  source = "./modules/argocd/application-helm"
+
+  application_name = "bidoo"
   environment      = "prod"
 }
 

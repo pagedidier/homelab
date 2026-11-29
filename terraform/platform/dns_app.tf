@@ -229,3 +229,34 @@ resource "infomaniak_record" "twop_argocd" {
   target    = "proxy01.private.twop.ch"
 }
 
+
+resource "infomaniak_record" "twop_bidoo" {
+  zone_fqdn = infomaniak_zone.twop.fqdn
+  source    = "bidoo"
+  type      = "CNAME"
+  ttl       = "300"
+  target    = "proxy01.private.twop.ch"
+}
+resource "infomaniak_record" "twop_bidoo_preview" {
+  zone_fqdn = infomaniak_zone.twop.fqdn
+  source    = "*.bidoo"
+  type      = "CNAME"
+  ttl       = "300"
+  target    = "proxy01.private.twop.ch"
+}
+
+resource "infomaniak_record" "twop_api_bidoo" {
+  zone_fqdn = infomaniak_zone.twop.fqdn
+  source    = "api.bidoo"
+  type      = "CNAME"
+  ttl       = "300"
+  target    = "proxy01.private.twop.ch"
+}
+
+resource "infomaniak_record" "twop_api_bidoo_preview" {
+  zone_fqdn = infomaniak_zone.twop.fqdn
+  source    = "*.api.bidoo"
+  type      = "CNAME"
+  ttl       = "300"
+  target    = "proxy01.private.twop.ch"
+}

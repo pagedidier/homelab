@@ -1,0 +1,11 @@
+apiVersion: v2
+name: bidoo
+description: A Helm chart for bidoo app
+type: application
+version: 0.0.1
+
+dependencies:
+  - name: mysql
+    version: "14.0.3"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: mysql.enabled
