@@ -20,7 +20,6 @@ stages:
   - plan_platform
   - apply_platform
   - update
-  - renovate
 
 .install_just: &install_just
   - apk add --no-cache just bash python3 py3-pip
@@ -232,29 +231,3 @@ update-version:
     - git config --global user.name "GitLab CI"
     - git add ./k8s/k3s_prod/$PROJECT/$PROJECT.$ENVIRONMENT.values.yaml
     - git commit -m "update version to $VERSION for $PROJECT $ENVIRONMENT"
-
-renovate:
-  stage: renovate
-  resource_group: renovate
-  image:
-    name: renovate/renovate:45.9.1
-    entrypoint: [""]
-    pull_policy: if-not-present
-  variables:
-    RENOVATE_BASE_DIR: $CI_PROJECT_DIR/renovate
-    RENOVATE_ENDPOINT: $CI_API_V4_URL
-    RENOVATE_PLATFORM: gitlab
-    RENOVATE_AUTODISCOVER: 'false'
-    DOCKER_HUB_USERNAME: $DOCKER_HUB_USERNAME
-    DOCKER_HUB_PASSWORD: $DOCKER_HUB_PASSWORD
-    GITHUB_COM_TOKEN: $GITHUB_COM_TOKEN
-    RENOVATE_GIT_AUTHOR: Renovate Bot <bot@renovateapp.com>
-    LOG_LEVEL: debug
-  script:
-    - renovate $CI_PROJECT_PATH
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-    - if: '$CI_PIPELINE_SOURCE == "push"'
-      when: manual
-      allow_failure: true
