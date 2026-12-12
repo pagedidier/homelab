@@ -11,8 +11,8 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   nfs:
-    server: 192.168.0.29
-    path: /volume1/dpage
+    server: nas02.twop.ch
+    path: /mnt/pool/pool0
 ---
 apiVersion: v1
 kind: PersistentVolume

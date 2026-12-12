@@ -49,7 +49,7 @@ spec:
           media:
             enabled: true
             type: nfs
-            nfsServer: nas01.twop.ch
+            nfsServer: nas02.twop.ch
             nfsPath: /mnt/pool/pool0
             readOnly: true
           cache:
