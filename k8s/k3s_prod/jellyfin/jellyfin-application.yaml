@@ -49,8 +49,8 @@ spec:
           media:
             enabled: true
             type: nfs
-            nfsServer: 192.168.0.29
-            nfsPath: /volume1/dpage
+            nfsServer: nas01.twop.ch
+            nfsPath: /mnt/pool/pool0
             readOnly: true
           cache:
             # emptyDir: transcoding cache does not need to persist
