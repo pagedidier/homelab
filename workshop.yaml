@@ -1,0 +1,82 @@
+# Ubuntu Workshop definition for running the Issue Refiner agent (.agent/ISSUE_REFINER.md)
+# with Claude Code, sandboxed in an LXD container.
+# Docs: https://ubuntu.com/workshop/docs/  SDK: https://github.com/canonical/claude-code-sdk
+#
+# One-time host setup (secret-tool prompts for each value):
+#   claude setup-token        # copy the printed token
+#   secret-tool store --label="claude code" --collection=default service claude-code
+#   secret-tool store --label="gitlab issue refiner" --collection=default service gitlab account issue-refiner
+#     # GitLab PAT with `api` scope (needed to post issue notes)
+#
+# Launch and connect the secrets:
+#   workshop launch
+#   workshop connect homelab-claude/claude-code:oauth-token :claude-oauth
+#   workshop connect homelab-claude/claude-code:gitlab-token :gitlab-token
+#
+# Run the agent on one issue:
+#   workshop run homelab-claude refine-issue <issue-iid>
+name: homelab-claude
+base: ubuntu@24.04
+
+sdks:
+  - name: system
+    slots:
+      # Claude subscription token stored in the host keyring.
+      claude-oauth:
+        interface: secret
+        collection: default
+        attributes:
+          service: claude-code
+      # GitLab personal access token used by glab.
+      gitlab-token:
+        interface: secret
+        collection: default
+        attributes:
+          service: gitlab
+          account: issue-refiner
+  - name: claude-code
+    channel: latest/stable
+    plugs:
+      # Secret plugs must live on a regular SDK; read with
+      # `workshopctl get-secret claude-code.gitlab-token`.
+      gitlab-token:
+        interface: secret
+
+actions:
+  # Headless Issue Refiner run. Claude only gets read-only repo tools, the three
+  # glab commands the agent spec allows, and write access to /tmp for the note body;
+  # any other tool call is denied in -p mode.
+  refine-issue: |
+    iid="${1:?usage: workshop run homelab-claude refine-issue <issue-iid>}"
+    [[ "$iid" =~ ^[0-9]+$ ]] || { echo "issue iid must be a number" >&2; exit 1; }
+
+    # Keep glab on the latest GitLab release. Older builds (including the Ubuntu
+    # archive 1.36) can't read `glab issue note` bodies from stdin, which the
+    # agent relies on to post the refined spec from a file.
+    tag="$(curl -fsSL https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases/permalink/latest \
+      | grep -o '"tag_name":"v[^"]*"' | head -n1 | cut -d'"' -f4)"
+    [[ -n "$tag" ]] || { echo "could not determine latest glab release" >&2; exit 1; }
+    ver="${tag#v}"
+    installed="$(glab version 2>/dev/null | awk '{print $2}')"
+    if [[ "$installed" != "$ver" ]]; then
+      echo "installing glab ${ver} (found: ${installed:-none})"
+      deb="$(mktemp -d)/glab.deb"
+      curl -fsSL -o "$deb" \
+        "https://gitlab.com/gitlab-org/cli/-/releases/${tag}/downloads/glab_${ver}_linux_$(dpkg --print-architecture).deb"
+      sudo apt-get install -y -qq "$deb"
+      glab version
+    fi
+    GITLAB_TOKEN="$(workshopctl get-secret claude-code.gitlab-token)"
+    export GITLAB_TOKEN
+
+    cd /project
+    claude -p "You are assigned GitLab issue #${iid}. Refine it following your instructions." \
+      --append-system-prompt "$(cat .agent/ISSUE_REFINER.md)" \
+      --allowedTools "Read,Grep,Glob,Bash(glab issue view:*),Bash(glab repo view:*),Bash(glab issue note:*),Edit(//tmp/**)"
+
+  # Interactive Claude session with the Issue Refiner instructions loaded.
+  refine-issue-interactive: |
+    GITLAB_TOKEN="$(workshopctl get-secret claude-code.gitlab-token)"
+    export GITLAB_TOKEN
+    cd /project
+    claude --append-system-prompt "$(cat .agent/ISSUE_REFINER.md)" "$@"
