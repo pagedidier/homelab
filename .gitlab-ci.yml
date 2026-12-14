@@ -20,6 +20,7 @@ stages:
   - plan_platform
   - apply_platform
   - update
+  - ai
 
 .install_just: &install_just
   - apk add --no-cache just bash python3 py3-pip
@@ -40,6 +41,25 @@ stages:
 .get_vault_secrets: &get_vault_secrets
   - apk add --no-cache jq
   - ./.ci/retrieve_secrets.sh homelab
+
+.install_claude: &install_claude
+  - apk add --no-cache bash git glab openssh-client
+  - npm install -g @anthropic-ai/claude-code
+  - export GITLAB_TOKEN="$GITLAB_TOKEN_FOR_CLAUDE"
+  - export GITLAB_HOST="$CI_SERVER_HOST"
+  - git config --global user.email "claude-ci@twop.ch"
+  - git config --global user.name "Claude CI"
+  - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+  # expose the repo skills (.agent/skills/glab) to Claude Code
+  - mkdir -p .claude && ln -sfn ../.agent/skills .claude/skills
+
+.ai_job: &ai_job
+  stage: ai
+  image: node:22-alpine
+  needs: []
+  allow_failure: true
+  before_script:
+    - *install_claude
 
 .default_terraform_setup_infra: &terraform_setup_infra
   - cd terraform/infra
@@ -231,3 +251,62 @@ update-version:
     - git config --global user.name "GitLab CI"
     - git add ./k8s/k3s_prod/$PROJECT/$PROJECT.$ENVIRONMENT.values.yaml
     - git commit -m "update version to $VERSION for $PROJECT $ENVIRONMENT"
+
+ai:refine-issue:
+  <<: *ai_job
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+      when: manual
+    - when: never
+  inputs:
+    issue_id:
+      type: number
+      default: 1
+  script:
+    - export CURRENT_ISSUE_ID="${{ job.inputs.issue_id }}"
+    - >
+      claude -p "Follow the instructions in .agent/ISSUE_REFINER.md to refine issue id $CURRENT_ISSUE_ID"
+      --allowedTools "Read,Glob,Grep,Write,Skill,Bash(glab:*),Bash(git log:*),Bash(git diff:*)"
+      --max-turns 50
+      --verbose
+
+ai:implement-mr:
+  <<: *ai_job
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+      when: manual
+    - when: never
+  inputs:
+    mr_id:
+      type: number
+      default: 1
+  before_script:
+    - *install_claude
+    - *install_terraform
+    - apk add --no-cache helm yamllint
+  script:
+    - export CURRENT_MR_ID="${{ job.inputs.mr_id }}"
+    - >
+      claude -p "Follow the instructions in .agent/ISSUE_IMPLEMENTER.md to implement MR id $CURRENT_MR_ID"
+      --permission-mode acceptEdits
+      --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(terraform fmt:*),Bash(terraform init:*),Bash(terraform validate:*),Bash(terraform -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
+      --max-turns 150
+      --verbose
+
+ai:address-review:
+  <<: *ai_job
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+    - when: never
+  before_script:
+    - *install_claude
+    - *install_terraform
+    - apk add --no-cache helm yamllint
+  script:
+    - >
+      claude -p "Follow the instructions in .agent/ISSUE_IMPLEMENTER.md, but only address the unresolved review comments on MR id $CI_MERGE_REQUEST_IID"
+      --permission-mode acceptEdits
+      --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(terraform fmt:*),Bash(terraform init:*),Bash(terraform validate:*),Bash(terraform -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
+      --max-turns 100
+      --verbose
