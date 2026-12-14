@@ -69,10 +69,25 @@ actions:
     GITLAB_TOKEN="$(workshopctl get-secret claude-code.gitlab-token)"
     export GITLAB_TOKEN
 
+    # jq formats Claude's streamed events for the terminal.
+    command -v jq >/dev/null || sudo apt-get install -y -qq jq
+
     cd /project
+    set -o pipefail
+    # Stream Claude's progress (text, tool calls, final result) to stdout as it runs.
     claude -p "You are assigned GitLab issue #${iid}. Refine it following your instructions." \
       --append-system-prompt "$(cat .agent/ISSUE_REFINER.md)" \
-      --allowedTools "Read,Grep,Glob,Bash(glab issue view:*),Bash(glab repo view:*),Bash(glab issue note:*),Edit(//tmp/**)"
+      --allowedTools "Read,Grep,Glob,Bash(glab issue view:*),Bash(glab repo view:*),Bash(glab issue note:*),Edit(//tmp/**)" \
+      --output-format stream-json --verbose \
+      | jq --unbuffered -rj '
+          if .type == "assistant" then
+            .message.content[]
+            | if .type == "text" then .text + "\n"
+              elif .type == "tool_use" then "→ \(.name) \(.input | tostring | .[0:200])\n"
+              else empty end
+          elif .type == "result" then
+            "\n=== \(.subtype) (\(.num_turns) turns, \(.duration_ms / 1000 | floor)s) ===\n"
+          else empty end'
 
   # Interactive Claude session with the Issue Refiner instructions loaded.
   refine-issue-interactive: |
