@@ -15,6 +15,11 @@
 #
 # Run the agent on one issue:
 #   workshop run homelab-claude refine-issue <issue-iid>
+#
+# Run the Issue Implementer agent (.agent/ISSUE_IMPLEMENTER.md) on one refined issue;
+# it creates the branch and the MR.
+# The GitLab token also needs push access (`api` scope covers it over HTTPS):
+#   workshop run homelab-claude implement-issue <issue-iid>
 name: homelab-claude
 base: ubuntu@24.04
 
@@ -44,7 +49,7 @@ sdks:
 
 actions:
   # Headless Issue Refiner run. Claude only gets read-only repo tools, the three
-  # glab commands the agent spec allows, and write access to /tmp for the note body;
+  # glab commands the agent spec allows, and read/write access to /tmp for the note body;
   # any other tool call is denied in -p mode.
   refine-issue: |
     iid="${1:?usage: workshop run homelab-claude refine-issue <issue-iid>}"
@@ -77,7 +82,7 @@ actions:
     # Stream Claude's progress (text, tool calls, final result) to stdout as it runs.
     claude -p "You are assigned GitLab issue #${iid}. Refine it following your instructions." \
       --append-system-prompt "$(cat .agent/ISSUE_REFINER.md)" \
-      --allowedTools "Read,Grep,Glob,Bash(glab issue view:*),Bash(glab repo view:*),Bash(glab issue note:*),Edit(//tmp/**)" \
+      --allowedTools "Read,Grep,Glob,Bash(glab issue view:*),Bash(glab repo view:*),Bash(glab issue note:*),Edit(//tmp/**),Read(//tmp/**)" \
       --output-format stream-json --verbose \
       | jq --unbuffered -rj '
           if .type == "assistant" then
@@ -95,3 +100,91 @@ actions:
     export GITLAB_TOKEN
     cd /project
     claude --append-system-prompt "$(cat .agent/ISSUE_REFINER.md)" "$@"
+
+  # Headless Issue Implementer run (.agent/ISSUE_IMPLEMENTER.md) on one issue: it
+  # branches from main, implements the issue and opens the MR.
+  # Claude may only edit files inside the repository (plus /tmp for the MR note),
+  # run the glab/git commands the agent spec needs, and lint with helm/yamllint.
+  # ssh, terraform and ansible are explicitly denied, and git is forced onto HTTPS
+  # with ssh disabled, so nothing can reach the homelab from the container.
+  implement-issue: |
+    iid="${1:?usage: workshop run homelab-claude implement-issue <issue-iid>}"
+    [[ "$iid" =~ ^[0-9]+$ ]] || { echo "issue iid must be a number" >&2; exit 1; }
+
+    # Same glab requirement as refine-issue (note bodies read from stdin).
+    tag="$(curl -fsSL https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases/permalink/latest \
+      | grep -o '"tag_name":"v[^"]*"' | head -n1 | cut -d'"' -f4)"
+    [[ -n "$tag" ]] || { echo "could not determine latest glab release" >&2; exit 1; }
+    ver="${tag#v}"
+    installed="$(glab version 2>/dev/null | awk '{print $2}')"
+    if [[ "$installed" != "$ver" ]]; then
+      echo "installing glab ${ver} (found: ${installed:-none})"
+      deb="$(mktemp -d)/glab.deb"
+      curl -fsSL -o "$deb" \
+        "https://gitlab.com/gitlab-org/cli/-/releases/${tag}/downloads/glab_${ver}_linux_$(dpkg --print-architecture).deb"
+      sudo apt-get install -y -qq "$deb"
+      glab version
+    fi
+    GITLAB_TOKEN="$(workshopctl get-secret claude-code.gitlab-token)"
+    export GITLAB_TOKEN
+
+    # jq formats the stream; yamllint and helm are the offline checks Claude may run.
+    command -v jq >/dev/null && command -v yamllint >/dev/null \
+      || sudo apt-get install -y -qq jq yamllint
+    command -v helm >/dev/null || sudo snap install helm --classic \
+      || echo "helm unavailable: chart linting will be skipped" >&2
+
+    # Git settings scoped to this process (the host repo's .git/config is untouched):
+    # rewrite the SSH remote to HTTPS, authenticate with the GitLab token, and make
+    # any ssh transport fail.
+    export GIT_SSH_COMMAND=false
+    export GIT_CONFIG_COUNT=6
+    export GIT_CONFIG_KEY_0=url.https://gitlab.com/.insteadOf GIT_CONFIG_VALUE_0=git@gitlab.com:
+    export GIT_CONFIG_KEY_1=credential.https://gitlab.com.helper
+    export GIT_CONFIG_VALUE_1='!f() { echo username=oauth2; echo "password=${GITLAB_TOKEN}"; }; f'
+    export GIT_CONFIG_KEY_2=protocol.ssh.allow GIT_CONFIG_VALUE_2=never
+    export GIT_CONFIG_KEY_3=core.sshCommand GIT_CONFIG_VALUE_3=false
+    export GIT_CONFIG_KEY_4=user.name GIT_CONFIG_VALUE_4="Claude Workshop"
+    export GIT_CONFIG_KEY_5=user.email GIT_CONFIG_VALUE_5=claude-ci@twop.ch
+
+    cd /project
+    # /project is the host checkout: refuse to switch branches over local changes,
+    # and put the host back on its original branch afterwards.
+    if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+      echo "working tree has uncommitted changes; commit or stash them first" >&2
+      exit 1
+    fi
+    orig="$(git rev-parse --abbrev-ref HEAD)"
+    trap 'git checkout -q "$orig"' EXIT
+
+    set -o pipefail
+    claude -p "You are assigned GitLab issue #${iid}. Implement it and open its merge request following your instructions." \
+      --append-system-prompt "$(cat .agent/ISSUE_IMPLEMENTER.md)
+
+    ## Environment restrictions (override the instructions above)
+    - You may only create or edit files inside this repository, plus note bodies under /tmp.
+    - Never run ssh, scp, terraform, or ansible: they are blocked. Skip the Terraform and Ansible
+      local checks, and rely on the MR pipeline's validate_* / plan_* jobs for them instead.
+      Say so in the MR note.
+    - git uses HTTPS with a token that is already configured; do not change the git config or remotes." \
+      --allowedTools "Read,Grep,Glob,Edit(./**),Edit(//tmp/**),Read(//tmp/**),\
+    Bash(glab mr create:*),Bash(glab mr view:*),Bash(glab mr diff:*),Bash(glab mr update:*),Bash(glab mr note:*),\
+    Bash(glab issue view:*),Bash(glab issue note:*),Bash(glab repo view:*),Bash(glab ci status:*),Bash(glab ci get:*),Bash(glab ci view:*),\
+    Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch:*),Bash(git rev-parse:*),\
+    Bash(git fetch:*),Bash(git pull:*),Bash(git ls-remote:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),\
+    Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)" \
+      --disallowedTools "Bash(ssh:*),Bash(scp:*),Bash(sftp:*),Bash(rsync:*),\
+    Bash(terraform:*),Bash(tofu:*),Bash(ansible:*),Bash(ansible-playbook:*),\
+    Bash(git config:*),Bash(git remote:*),Bash(git -c:*),Bash(git push --force:*),Bash(git push -f:*),\
+    Edit(./.git/**),Edit(./ansible/inventory/inventory.yaml),Edit(./terraform/platform/inventory.yaml)" \
+      --max-turns 150 \
+      --output-format stream-json --verbose \
+      | jq --unbuffered -rj '
+          if .type == "assistant" then
+            .message.content[]
+            | if .type == "text" then .text + "\n"
+              elif .type == "tool_use" then "→ \(.name) \(.input | tostring | .[0:200])\n"
+              else empty end
+          elif .type == "result" then
+            "\n=== \(.subtype) (\(.num_turns) turns, \(.duration_ms / 1000 | floor)s) ===\n"
+          else empty end'

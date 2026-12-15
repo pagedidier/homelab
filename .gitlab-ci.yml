@@ -277,7 +277,7 @@ ai:implement-mr:
       when: manual
     - when: never
   inputs:
-    mr_id:
+    issue_id:
       type: number
       default: 1
   before_script:
@@ -285,9 +285,9 @@ ai:implement-mr:
     - *install_terraform
     - apk add --no-cache helm yamllint
   script:
-    - export CURRENT_MR_ID="${{ job.inputs.mr_id }}"
+    - export CURRENT_ISSUE_ID="${{ job.inputs.issue_id }}"
     - >
-      claude -p "Follow the instructions in .agent/ISSUE_IMPLEMENTER.md to implement MR id $CURRENT_MR_ID"
+      claude -p "Follow the instructions in .agent/ISSUE_IMPLEMENTER.md to implement issue id $CURRENT_ISSUE_ID and open its merge request"
       --permission-mode acceptEdits
       --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(terraform fmt:*),Bash(terraform init:*),Bash(terraform validate:*),Bash(terraform -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
       --max-turns 150

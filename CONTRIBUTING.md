@@ -64,8 +64,9 @@ workshop run homelab-claude refine-issue <issue-iid>
 3. streams Claude's progress (text, tool calls and a final summary line) to the terminal.
 
 In headless mode Claude is restricted to read-only repository tools (`Read`, `Grep`, `Glob`),
-the `glab issue view`, `glab repo view` and `glab issue note` commands, and writes under
-`/tmp` (for the note body). Any other tool call is denied.
+the `glab issue view`, `glab repo view` and `glab issue note` commands, and reads/writes under
+`/tmp` (for the note body, which `glab issue note <iid> < /tmp/<file>` then reads back).
+Any other tool call is denied.
 
 **Interactive session:**
 
@@ -76,6 +77,31 @@ workshop run homelab-claude refine-issue-interactive
 Opens a regular Claude Code session in `/project` with the Issue Refiner instructions loaded
 and `GITLAB_TOKEN` set. Extra arguments are passed through to `claude`. Useful for iterating
 on the agent spec or refining an issue step by step.
+
+### Running the Issue Implementer
+
+```bash
+workshop run homelab-claude implement-issue <issue-iid>
+```
+
+Runs the Issue Implementer agent ([`.agent/ISSUE_IMPLEMENTER.md`](./.agent/ISSUE_IMPLEMENTER.md))
+headlessly on one refined issue: it creates a `<issue-iid>-<summary>` branch from `main`,
+implements the issue, commits, pushes, opens a draft MR (`Closes #<issue-iid>`), marks it ready
+once the pipeline passes and posts a summary note. It reuses the `gitlab-token` secret, which
+must be allowed to push (a PAT with the `api` scope is enough).
+
+- **Files**: Claude can only edit files inside the repository (plus `/tmp` for the MR note).
+  The generated inventories and `.git/` are explicitly denied.
+- **Commands**: only the `glab mr|issue|ci|repo` and `git` subcommands the spec needs
+  (including `glab mr create` and `git switch`), plus
+  `helm lint|template` and `yamllint`. `ssh`, `scp`, `rsync`, `terraform`, `tofu`, `ansible`,
+  `git config|remote|-c` and force pushes are denied. Terraform/Ansible validation is left to
+  the MR pipeline.
+- **Git transport**: the SSH remote is rewritten to HTTPS with the GitLab token via
+  process-scoped `GIT_CONFIG_*` variables, and SSH is disabled (`GIT_SSH_COMMAND=false`).
+  The host's `.git/config` is not changed.
+- **Working tree**: `/project` is your host checkout. The action refuses to start if tracked
+  files have uncommitted changes, and switches back to your original branch when it ends.
 
 ### Changing the workshop
 
