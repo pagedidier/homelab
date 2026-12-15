@@ -26,3 +26,9 @@ variable "pvc" {
 variable "vault_token" {}
 variable "vault_addr" {}
 variable "gitlab_pat" {}
+
+variable "isos_templates_import_path" {
+  type        = string
+  description = "Filesystem path of the 'import' content directory of the isos-templates datastore on the Proxmox node"
+  default     = "/mnt/pve/isos-templates/import"
+}
