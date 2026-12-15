@@ -1,0 +1,37 @@
+# New PVs on the same NFS exports as audiobookshelf-{config,metadata}-pv (a PV binds to one claim only).
+# claimRef pre-binds them to the PVCs created by the chart (release name: audiobookshelf-helm).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: audiobookshelf-helm-config-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: audiobookshelf-helm
+    name: audiobookshelf-helm-config
+  nfs:
+    server: 192.168.0.92
+    path: /mnt/main/k3s_prod/audiobookshelf/config
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: audiobookshelf-helm-metadata-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: audiobookshelf-helm
+    name: audiobookshelf-helm-metadata
+  nfs:
+    server: 192.168.0.92
+    path: /mnt/main/k3s_prod/audiobookshelf/metadata

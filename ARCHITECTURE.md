@@ -147,7 +147,8 @@ create an SRV record for each host running `node_exporter`.
   (`api`, `webapp`, `worker`, `server`) with a deployment, a service and an ingress.
 - **`k8s/k3s_prod/<app>/<app>.<env>.values.yaml`** — environment overrides (`dev`, `staging`, `prod`): domain, resources and image `version`.
 - **`k8s/k3s_prod/<app>/*.yaml`** — plain manifests for third-party apps (Nextcloud, Uptime Kuma, Audiobookshelf, Prometheus, Vault…)
-  or an ArgoCD `Application` that points to an upstream chart (Jellyfin).
+  or an ArgoCD `Application` that points to an upstream chart (Jellyfin, and Audiobookshelf, which is migrating
+  from plain manifests: see `k8s/k3s_prod/audiobookshelf-helm/README.md`).
 - **Traefik** is the in-cluster ingress controller (`k8s/k3s_prod/traefik`).
 
 ### Docker Swarm / standalone Docker

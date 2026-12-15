@@ -1,0 +1,23 @@
+# NOT synced: this directory is not a source of the Application.
+# At cutover (after the legacy app is deleted) move it to ../manifests/ so that audio.twop.ch
+# points to the new release. Applying it earlier would clash with the legacy Ingress (same host).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: audiobookshelf-helm
+  namespace: audiobookshelf-helm
+  annotations:
+    kubernetes.io/ingress.ingressClassName: "traefik"
+    traefik.ingress.kubernetes.io/router.entrypoints: web-private
+spec:
+  rules:
+    - host: audio.twop.ch
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: audiobookshelf-helm
+                port:
+                  name: http

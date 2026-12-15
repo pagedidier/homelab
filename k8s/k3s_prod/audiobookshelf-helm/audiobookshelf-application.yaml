@@ -1,0 +1,46 @@
+# Audiobookshelf deployed from the upstream chart (https://github.com/tonylea/helm-chart-audiobookshelf),
+# running next to the legacy plain-manifest Application `audiobookshelf` (k8s/k3s_prod/audiobookshelf).
+# Applied by hand like the Jellyfin Application: kubectl apply -n argocd -f <this file>
+#
+# Auto-sync is intentionally OFF during the migration: audiobookshelf uses SQLite on the shared NFS
+# config path, so this release must not run while the legacy pod is running. See README.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: audiobookshelf-helm
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://tonylea.github.io/helm-chart-audiobookshelf
+      chart: audiobookshelf
+      targetRevision: 1.1.1
+      helm:
+        valuesObject:
+          image:
+            tag: 2.37.2
+          persistence:
+            # Bound to the NFS PVs in manifests/pv.yaml through claimRef
+            config:
+              size: 1Gi
+            metadata:
+              size: 1Gi
+          libraries:
+            - name: media
+              mountPath: /audiobooks
+              readOnly: true
+              volume:
+                nfs:
+                  server: nas02.twop.ch
+                  path: /mnt/pool/pool0
+                  readOnly: true
+    # PVs for config and metadata (same NFS exports as the legacy app)
+    - repoURL: https://gitlab.com/two-p/infrastructure/homelab.git
+      targetRevision: HEAD
+      path: k8s/k3s_prod/audiobookshelf-helm/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: audiobookshelf-helm
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
