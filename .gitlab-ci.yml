@@ -1,5 +1,5 @@
 image:
-  name: alpine:3.25.0
+  name: alpine:3.25.1
   pull_policy: if-not-present
 
 workflow:
