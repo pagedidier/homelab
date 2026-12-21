@@ -1,5 +1,27 @@
-# New PVs on the same NFS exports as audiobookshelf-{config,metadata}-pv (a PV binds to one claim only).
-# claimRef pre-binds them to the PVCs created by the chart (release name: audiobookshelf-helm).
+# New PVs on the same NFS exports as the legacy audiobookshelf-*-pv (a PV binds to one claim only).
+# The PVCs are created by the chart (release name: audiobookshelf-helm). claimRef pre-binds each PV to its PVC.
+# storageClassName names no StorageClass: the chart omits an empty one, so the default class (local-path)
+# would be set on the PVCs and they would never bind to these PVs.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: audiobookshelf-helm-library-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: audiobookshelf-nfs
+  claimRef:
+    namespace: audiobookshelf-helm
+    name: audiobookshelf-helm-library
+  # The chart cannot mount the library read-only: enforce it on the NFS mount
+  nfs:
+    server: nas02.twop.ch
+    path: /mnt/pool/pool0
+    readOnly: true
+---
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -10,7 +32,7 @@ spec:
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
+  storageClassName: audiobookshelf-nfs
   claimRef:
     namespace: audiobookshelf-helm
     name: audiobookshelf-helm-config
@@ -28,7 +50,7 @@ spec:
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
+  storageClassName: audiobookshelf-nfs
   claimRef:
     namespace: audiobookshelf-helm
     name: audiobookshelf-helm-metadata
