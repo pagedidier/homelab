@@ -57,6 +57,7 @@ resource "proxmox_virtual_environment_container" "ct" {
   }
 
   unprivileged = true
+
 }
 
 data "external" "container_ip" {

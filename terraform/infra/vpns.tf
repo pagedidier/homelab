@@ -5,8 +5,8 @@ module "vpn" {
   init_user_password = var.init_user_password
 
   name      = "vpn"
-  node_name = module.proxmox13.proxmox_data.node_name
-  node_ip   = module.proxmox13.proxmox.ip
+  node_name = module.proxmox11.proxmox_data.node_name
+  node_ip   = module.proxmox11.proxmox.ip
 
 
   cpu_cores = 2
@@ -25,7 +25,6 @@ module "vpn" {
   volume_name = "vm-disks"
   domain_name = infomaniak_zone.twop.fqdn
   tags        = ["wireguards"]
-
 }
 
 resource "infomaniak_record" "vpn" {

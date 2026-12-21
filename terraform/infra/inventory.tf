@@ -11,7 +11,6 @@ locals {
       module.proxmox13.proxmox,
       module.pbs01.server,
       module.vpn.container,
-      module.glrunner.vm,
       module.vps01.server,
       module.nas01.server,
       module.nas02.server,
