@@ -1,7 +1,7 @@
 module "nlb01_vm" {
   source    = "./modules/vm_ci"
   name      = "nlb01"
-  node_name = module.proxmox11.proxmox_data.node_name
+  node_name = module.proxmox12.proxmox_data.node_name
 
   init_ssh_keys      = var.init_ssh_keys
   init_user_password = var.init_user_password
@@ -15,7 +15,7 @@ module "nlb01_vm" {
   domain_name        = infomaniak_zone.twop.fqdn
   volume_name        = "vm-disks"
   tags               = ["nlb"]
-
+  iso_filename       = "resolute-server-cloudimg-amd64.img"
 }
 
 resource "infomaniak_record" "nlb01" {
