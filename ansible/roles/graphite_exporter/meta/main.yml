@@ -6,3 +6,4 @@ dependencies:
         - '9109'
   - role: geerlingguy.docker
   - role: docker_post_setup
+  - role: gitlab_registry

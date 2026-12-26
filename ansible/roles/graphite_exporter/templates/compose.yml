@@ -9,7 +9,7 @@ services:
     command:
       - "--graphite.mapping-config=/tmp/mapping.yml"
   graphite-relabler:
-    image: registry.gitlab.com/two-p/graphite-proxmox-relabler:0.0.2
+    image: registry.gitlab.com/two-p/infrastructure/graphite-proxmox-relabler:0.0.2
     restart: unless-stopped
     ports:
       - "9108:9108"

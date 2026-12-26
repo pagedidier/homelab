@@ -7,7 +7,6 @@
 - name: Install OS packages required for certbot and pip
   apt:
     name:
-      - certbot
       - python3-pip
       - python3-venv
     state: present
@@ -27,10 +26,28 @@
     virtualenv_command: python3 -m venv
   become: true
 
-- name: Install certbot Infomaniak DNS plugin in virtualenv
+# certbot must live in the same venv as the plugin, the apt one can't load it
+- name: Install certbot and the Infomaniak DNS plugin in virtualenv
   pip:
-    name: certbot-dns-infomaniak
+    name:
+      - certbot
+      - certbot-dns-infomaniak
     virtualenv: "/opt/certbot/venv"
+  become: true
+
+- name: Link certbot from virtualenv
+  file:
+    src: "/opt/certbot/venv/bin/certbot"
+    dest: "/usr/local/bin/certbot"
+    state: link
+  become: true
+
+- name: Renew certificates twice a day
+  cron:
+    name: certbot renew
+    minute: "17"
+    hour: "*/12"
+    job: "/opt/certbot/venv/bin/certbot renew --quiet"
   become: true
 
 - name: Ensure directory for credentials file exists
@@ -40,15 +57,51 @@
     mode: "0755"
   become: true
 
+# Infomaniak API token, read from Vault (servers/<hostname>/infomaniak)
+# using the server's approle.
+- name: Read approle credentials
+  slurp:
+    src: "{{ vault_approle_dir }}/{{ item }}"
+  loop:
+    - role_id
+    - secret_id
+  register: certbot_approle
+  no_log: true
+
+- name: Log in to Vault with the server approle
+  uri:
+    url: "{{ vault_addr }}/v1/auth/{{ vault_approle_path }}/login"
+    method: POST
+    body_format: json
+    body:
+      role_id: "{{ certbot_approle.results[0].content | b64decode | trim }}"
+      secret_id: "{{ certbot_approle.results[1].content | b64decode | trim }}"
+  register: certbot_vault_login
+  no_log: true
+
+- name: Read Infomaniak credentials
+  uri:
+    url: "{{ vault_addr }}/v1/servers/data/{{ inventory_hostname }}/infomaniak"
+    headers:
+      "X-Vault-Token": "{{ certbot_vault_login.json.auth.client_token }}"
+  register: certbot_infomaniak_credentials
+  no_log: true
+
 - name: Copy infomaniak.ini
   template:
     src: infomaniak.ini
     dest: "/opt/certbot/infomaniak.ini"
-    mode: '0644'
+    owner: root
+    group: root
+    mode: '0600'
+  vars:
+    certbot_infomaniak_token: "{{ certbot_infomaniak_credentials.json.data.data.token }}"
+  become: true
+  no_log: true
 
 - name: Request certificate using Infomaniak DNS challenge (idempotent via creates)
   command: >
-    certbot certonly
+    /opt/certbot/venv/bin/certbot certonly
     --expand
     --authenticator dns-infomaniak
     --server https://acme-v02.api.letsencrypt.org/directory

@@ -1,6 +1,8 @@
-- name: Ensure xtables-addons-common is installed
+- name: Ensure xtables-addons is installed
   ansible.builtin.package:
-    name: xtables-addons-common
+    name:
+      - xtables-addons-common
+      - xtables-addons-dkms
     state: present
 - name: Ensure geoip kernel module is loaded
   ansible.builtin.modprobe:
@@ -15,18 +17,18 @@
 
 - name: Download DB-IP GeoIP database
   ansible.builtin.get_url:
-    url: https://download.db-ip.com/free/dbip-country-lite-2026-01.csv.gz
-    dest: /tmp/dbip-country-lite-2026-01.csv.gz
+    url: https://download.db-ip.com/free/dbip-country-lite-2026-12.csv.gz
+    dest: /tmp/dbip-country-lite-2026-12.csv.gz
     mode: '0644'
 
 - name: Uncompress GeoIP database
   ansible.builtin.command:
-    cmd: gunzip -f /tmp/dbip-country-lite-2026-01.csv.gz
-    creates: /tmp/dbip-country-lite-2026-01.csv
+    cmd: gunzip -f /tmp/dbip-country-lite-2026-12.csv.gz
+    creates: /tmp/dbip-country-lite-2026-12.csv
 
 - name: Rename GeoIP database to expected filename
   ansible.builtin.command:
-    cmd: mv /tmp/dbip-country-lite-2026-01.csv /tmp/dbip-country-lite.csv
+    cmd: mv /tmp/dbip-country-lite-2026-12.csv /tmp/dbip-country-lite.csv
     creates: /tmp/dbip-country-lite.csv
 
 - name: Build xt_geoip database

@@ -18,6 +18,8 @@
   apt_repository:
     repo: ppa:vbernat/haproxy-3.2
     state: present
+  # Ubuntu 26.04+ ships HAProxy 3.2 in the main archive
+  when: ansible_distribution_version is version('26.04', '<')
 
 - name: Install HAProxy 3.2
   apt:

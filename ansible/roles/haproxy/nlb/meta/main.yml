@@ -2,6 +2,7 @@
 dependencies:
   - role: geerlingguy.docker
   - role: docker_post_setup
+  - role: gitlab_registry
   - role: ufw
     vars:
       ufw_ports:
