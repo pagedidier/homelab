@@ -1,0 +1,4 @@
+---
+vault_approle_path: approle/servers
+vault_approle_role_name: "{{ inventory_hostname }}"
+vault_approle_dir: /etc/vault-approle
