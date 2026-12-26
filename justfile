@@ -35,3 +35,6 @@ generate_inventory_infra:
 
 generate_inventory_platform: generate_inventory_infra install
     cd {{ script_dir }} && ../../{{ venv }}/bin/python {{ script }} > inventory.yaml
+
+generate_inventory_vault: generate_inventory_infra install
+    {{ venv }}/bin/python {{ script_dir }}/{{ script }} > terraform/vault/infra/inventory.yaml
