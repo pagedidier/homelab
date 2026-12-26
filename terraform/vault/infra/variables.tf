@@ -9,3 +9,7 @@ variable "vault_token" {
   type      = string
   sensitive = true
 }
+variable "infomaniak_token" {
+  type      = string
+  sensitive = true
+}

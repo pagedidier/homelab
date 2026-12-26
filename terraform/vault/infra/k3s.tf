@@ -16,9 +16,9 @@ resource "vault_policy" "argocd_read" {
 }
 
 resource "vault_approle_auth_backend_role" "k3s_prod_external_secrets" {
-  backend = vault_auth_backend.approle_k3s_prod.path
-  role_name                        = "k3s-prod-external-secrets"
-  token_policies                   = [vault_policy.argocd_read.name]
+  backend        = vault_auth_backend.approle_k3s_prod.path
+  role_name      = "k3s-prod-external-secrets"
+  token_policies = [vault_policy.argocd_read.name]
   token_ttl      = 3600
   token_max_ttl  = 7200
 }
