@@ -2,9 +2,10 @@ import yaml
 from pathlib import Path
 from collections import defaultdict
 
-ANSIBLE_ROOT = Path("../../ansible")
+ANSIBLE_ROOT = Path(__file__).resolve().parents[2] / "ansible"
 INVENTORY = ANSIBLE_ROOT / "inventory" / "inventory.yaml"
 PLAYBOOK_DIR = ANSIBLE_ROOT / "playbooks" / "servers"
+ROLES_DIR = ANSIBLE_ROOT / "roles"
 
 
 def load_yaml(file):
@@ -83,6 +84,33 @@ def collect_inventory_hosts():
     return hosts_by_group, host_ip
 
 
+def role_name_of(role):
+    if isinstance(role, dict):
+        return role.get("role")
+    return role
+
+
+def resolve_role_dependencies(role_name, seen=None):
+    """
+    Return the role and all the roles it depends on (meta/main.yml), recursively.
+    """
+    if seen is None:
+        seen = []
+    if role_name in seen:
+        return seen
+    seen.append(role_name)
+
+    meta_file = ROLES_DIR / role_name / "meta" / "main.yml"
+    if meta_file.exists():
+        meta = load_yaml(meta_file) or {}
+        for dependency in meta.get("dependencies", []) or []:
+            dependency_name = role_name_of(dependency)
+            if dependency_name:
+                resolve_role_dependencies(dependency_name, seen)
+
+    return seen
+
+
 def collect_roles_from_playbooks():
     role_to_groups = defaultdict(set)
 
@@ -97,20 +125,25 @@ def collect_roles_from_playbooks():
                 continue
 
             for role in block.get("roles", []):
-                if isinstance(role, dict):
-                    role_name = role.get("role")
-                else:
-                    role_name = role
-                if role_name:
-                    role_to_groups[role_name].add(group)
+                role_name = role_name_of(role)
+                if not role_name:
+                    continue
+                for resolved_role in resolve_role_dependencies(role_name):
+                    role_to_groups[resolved_role].add(group)
 
     return role_to_groups
 
 
-def build_role_to_ip_map():
+def build_role_maps():
+    """
+    Returns:
+      - role_to_ips: role -> resolved address/hostname of each host
+      - role_to_hosts: role -> inventory host names
+    """
     hosts_by_group, host_ip = collect_inventory_hosts()
     roles_to_groups = collect_roles_from_playbooks()
     role_to_ips = defaultdict(list)
+    role_to_hosts = defaultdict(list)
 
     for role, groups in roles_to_groups.items():
         for group in groups:
@@ -123,11 +156,15 @@ def build_role_to_ip_map():
             for host in hosts:
                 if host in host_ip:
                     role_to_ips[role].append(host_ip[host])
+                    role_to_hosts[role].append(host)
 
-    return role_to_ips
+    return role_to_ips, role_to_hosts
 
 
 if __name__ == "__main__":
-    mapping = build_role_to_ip_map()
-    output = {"roles": {role: ips for role, ips in mapping.items()}}
+    role_to_ips, role_to_hosts = build_role_maps()
+    output = {
+        "roles": {role: ips for role, ips in role_to_ips.items()},
+        "role_hosts": {role: hosts for role, hosts in role_to_hosts.items()},
+    }
     print(yaml.dump(output, sort_keys=False))
