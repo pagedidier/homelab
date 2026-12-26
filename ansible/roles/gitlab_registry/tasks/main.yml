@@ -1,0 +1,37 @@
+---
+# Logs docker in to the GitLab registry with the server's own deploy token,
+# read from Vault (servers/<hostname>/gitlab-registry) using the server's approle.
+- name: Read approle credentials
+  slurp:
+    src: "{{ vault_approle_dir }}/{{ item }}"
+  loop:
+    - role_id
+    - secret_id
+  register: gitlab_registry_approle
+  no_log: true
+
+- name: Log in to Vault with the server approle
+  uri:
+    url: "{{ vault_addr }}/v1/auth/{{ vault_approle_path }}/login"
+    method: POST
+    body_format: json
+    body:
+      role_id: "{{ gitlab_registry_approle.results[0].content | b64decode | trim }}"
+      secret_id: "{{ gitlab_registry_approle.results[1].content | b64decode | trim }}"
+  register: gitlab_registry_vault_login
+  no_log: true
+
+- name: Read GitLab registry credentials
+  uri:
+    url: "{{ vault_addr }}/v1/servers/data/{{ inventory_hostname }}/gitlab-registry"
+    headers:
+      "X-Vault-Token": "{{ gitlab_registry_vault_login.json.auth.client_token }}"
+  register: gitlab_registry_credentials
+  no_log: true
+
+- name: Log in to GitLab container registry
+  community.docker.docker_login:
+    registry_url: "{{ gitlab_registry_credentials.json.data.data.registry }}"
+    username: "{{ gitlab_registry_credentials.json.data.data.username }}"
+    password: "{{ gitlab_registry_credentials.json.data.data.token }}"
+  no_log: true
