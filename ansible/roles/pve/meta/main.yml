@@ -11,4 +11,8 @@ dependencies:
         - '25'
         - '5404:5412/udp'
         - '60000:60050/tcp'
+        # ceph mon v2/v1 and osd/mgr/mds
+        - 'from 192.168.0.0/24 to any port 3300 proto tcp'
+        - 'from 192.168.0.0/24 to any port 6789 proto tcp'
+        - 'from 192.168.0.0/24 to any port 6800:7300 proto tcp'
 
