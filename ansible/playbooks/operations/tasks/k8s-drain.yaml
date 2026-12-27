@@ -1,0 +1,112 @@
+---
+# Drain one k3s node without breaking single-replica workloads.
+# Expects: k8s_node
+
+- name: Cordon {{ k8s_node }}
+  command: kubectl cordon {{ k8s_node }}
+  delegate_to: localhost
+  become: false
+
+- name: Find single-replica workloads on {{ k8s_node }}
+  shell: |
+    set -o pipefail
+    sel=$(kubectl -n {{ item.namespace }} get deploy {{ item.deployment }} -o json \
+      | jq -r '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")')
+    if kubectl -n {{ item.namespace }} get pods -l "$sel" \
+         --field-selector spec.nodeName={{ k8s_node }} -o name | grep -q .; then
+      echo "$sel"
+    fi
+  args:
+    executable: /bin/bash
+  loop: "{{ k8s_surge_restart + k8s_recreate }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.deployment }}"
+  delegate_to: localhost
+  become: false
+  register: k8s_single
+  changed_when: false
+
+- name: Move surge-safe deployments off {{ k8s_node }}
+  shell: >-
+    kubectl -n {{ item.item.namespace }} rollout restart deploy/{{ item.item.deployment }} &&
+    kubectl -n {{ item.item.namespace }} rollout status deploy/{{ item.item.deployment }} --timeout=300s
+  loop: "{{ k8s_single.results | selectattr('item', 'in', k8s_surge_restart) | selectattr('stdout', '!=', '') | list }}"
+  loop_control:
+    label: "{{ item.item.namespace }}/{{ item.item.deployment }}"
+  delegate_to: localhost
+  become: false
+
+- name: Recreate single-instance deployments off {{ k8s_node }}
+  shell: >-
+    kubectl -n {{ item.item.namespace }} delete pod -l '{{ item.stdout }}'
+    --field-selector spec.nodeName={{ k8s_node }} --wait=true &&
+    kubectl -n {{ item.item.namespace }} rollout status deploy/{{ item.item.deployment }} --timeout=300s
+  loop: "{{ k8s_single.results | selectattr('item', 'in', k8s_recreate) | selectattr('stdout', '!=', '') | list }}"
+  loop_control:
+    label: "{{ item.item.namespace }}/{{ item.item.deployment }}"
+  delegate_to: localhost
+  become: false
+  register: k8s_recreated
+
+- name: Wait for Vault to be unsealed again
+  command: >-
+    kubectl -n {{ vault_namespace }} exec deploy/{{ vault_deployment }} --
+    sh -c 'VAULT_ADDR={{ vault_addr_in_pod }} vault status -format=json'
+  delegate_to: localhost
+  become: false
+  register: vault_status
+  changed_when: false
+  retries: 30
+  delay: 10
+  until: vault_status.stdout is search('"sealed":\s*false')
+  when: k8s_recreated.results | selectattr('item.item.namespace', 'equalto', vault_namespace) | list | length > 0
+
+- name: Record drain start
+  set_fact:
+    k8s_drain_start: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+
+- name: Drain {{ k8s_node }}
+  command: kubectl drain {{ k8s_node }} --ignore-daemonsets --delete-emptydir-data --timeout=600s
+  delegate_to: localhost
+  become: false
+
+- name: Wait for rescheduled pods to become ready
+  shell: |
+    set -o pipefail
+    kubectl get pods -A -o json | jq -r --arg since "{{ k8s_drain_start }}" '.items[]
+      | select(.metadata.creationTimestamp >= $since and .status.phase != "Succeeded")
+      | select(((.status.containerStatuses // []) | length > 0)
+               and ([.status.containerStatuses[].ready] | all) | not)
+      | "\(.metadata.namespace)/\(.metadata.name)"'
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  become: false
+  register: k8s_not_ready
+  changed_when: false
+  retries: 30
+  delay: 10
+  until: k8s_not_ready.stdout == ''
+  failed_when: false
+
+# Apps that were already broken would block every run, so only warn here.
+- name: Warn about pods that are still not ready
+  debug:
+    msg: "Not ready after drain: {{ k8s_not_ready.stdout_lines }}"
+  when: k8s_not_ready.stdout != ''
+
+- name: No rescheduled pod started without its Vault sidecar
+  shell: |
+    set -o pipefail
+    kubectl get pods -A -o json | jq -r --arg since "{{ k8s_drain_start }}" '.items[]
+      | select(.metadata.creationTimestamp >= $since)
+      | select(.metadata.annotations["vault.hashicorp.com/agent-inject"] == "true")
+      | select([.spec.containers[].name] | index("vault-agent") | not)
+      | "\(.metadata.namespace)/\(.metadata.name)"'
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  become: false
+  register: k8s_no_sidecar
+  changed_when: false
+  failed_when: k8s_no_sidecar.rc != 0 or k8s_no_sidecar.stdout != ''
