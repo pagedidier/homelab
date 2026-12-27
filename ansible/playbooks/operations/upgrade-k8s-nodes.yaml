@@ -2,8 +2,13 @@
 - name: Rolling upgrade - k3s servers
   serial: 1
   become: true
-  hosts: init, join
+  hosts: k3s_prod
   gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - vars/maintenance.yaml
+  vars:
+    k8s_node: "{{ inventory_hostname.split('.')[0] }}"
   tasks:
 
     - name: Check all nodes Ready before upgrade
@@ -21,15 +26,8 @@
       changed_when: false
       become: false
 
-    - name: Cordon node
-      delegate_to: localhost
-      command: kubectl cordon {{ inventory_hostname.split('.')[0] }}
-      become: false
-
     - name: Drain node
-      delegate_to: localhost
-      command: kubectl drain {{ inventory_hostname.split('.')[0] }} --ignore-daemonsets --delete-emptydir-data --force
-      become: false
+      include_tasks: tasks/k8s-drain.yaml
 
     - name: Apt update
       apt:
@@ -62,19 +60,8 @@
       delay: 10
       until: k3s_status is succeeded
 
-    - name: Wait until node is Ready again
-      delegate_to: localhost
-      shell: kubectl get nodes {{ inventory_hostname.split('.')[0] }} --no-headers | awk '{print $2}'
-      register: node_state
-      retries: 15
-      delay: 10
-      until: node_state.stdout == "Ready,SchedulingDisabled"
-      become: false
-
-    - name: Uncordon node
-      delegate_to: localhost
-      command: kubectl uncordon {{ inventory_hostname.split('.')[0] }}
-      become: false
+    - name: Bring node back
+      include_tasks: tasks/k8s-restore.yaml
 
     - name: Verify cluster healthy after upgrade
       delegate_to: localhost

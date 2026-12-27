@@ -1,0 +1,86 @@
+---
+# Cluster-wide health gate, run before and after each node.
+# Optional: health_host (PVE host to run ceph/pvecm on).
+
+- name: Ceph has all OSDs up and all PGs active+clean
+  command: ceph -s -f json
+  delegate_to: "{{ health_host | default(inventory_hostname) }}"
+  register: ceph_status
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    ceph_status.rc != 0
+    or (ceph_status.stdout | from_json).osdmap.num_up_osds != (ceph_status.stdout | from_json).osdmap.num_osds
+    or ((ceph_status.stdout | from_json).pgmap.pgs_by_state
+        | selectattr('state_name', 'equalto', 'active+clean') | map(attribute='count') | sum)
+       != (ceph_status.stdout | from_json).pgmap.num_pgs
+
+- name: No leftover noout/norebalance flags
+  command: ceph osd dump -f json
+  delegate_to: "{{ health_host | default(inventory_hostname) }}"
+  register: ceph_osd_dump
+  changed_when: false
+  check_mode: false
+  failed_when: (ceph_osd_dump.stdout | from_json).flags is search('noout|norebalance')
+
+- name: Proxmox cluster is quorate
+  command: pvecm status
+  delegate_to: "{{ health_host | default(inventory_hostname) }}"
+  register: pvecm_status
+  changed_when: false
+  check_mode: false
+  failed_when: pvecm_status.stdout is not search('Quorate:\s+Yes')
+
+- name: All k8s nodes Ready and schedulable
+  shell: |
+    set -o pipefail
+    kubectl get nodes -o json | jq -r '.items[]
+      | select((.spec.unschedulable // false)
+               or ([.status.conditions[] | select(.type == "Ready") | .status] != ["True"]))
+      | .metadata.name'
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  become: false
+  register: k8s_bad_nodes
+  changed_when: false
+  check_mode: false
+  failed_when: k8s_bad_nodes.rc != 0 or k8s_bad_nodes.stdout != ''
+
+- name: k8s API and etcd healthy
+  command: kubectl get --raw /readyz?verbose
+  delegate_to: localhost
+  become: false
+  register: k8s_readyz
+  changed_when: false
+  check_mode: false
+  failed_when: k8s_readyz.stdout is not search('readyz check passed')
+
+- name: Vault is unsealed
+  command: >-
+    kubectl -n {{ vault_namespace }} exec deploy/{{ vault_deployment }} --
+    sh -c 'VAULT_ADDR={{ vault_addr_in_pod }} vault status -format=json'
+  delegate_to: localhost
+  become: false
+  register: vault_status
+  changed_when: false
+  check_mode: false
+  failed_when: vault_status.stdout is not search('"sealed":\s*false')
+
+# A dead token only shows when Vault restarts, which a drain can cause.
+- name: Vault auto-unseal token is valid for at least {{ vault_transit_min_ttl }}s
+  shell: |
+    set -o pipefail
+    t=$(kubectl -n {{ vault_namespace }} get cm {{ vault_config_map }} -o json \
+      | jq -r '.data[]' | grep -oE 'token *= *"[^"]+"' | sed -E 's/.*"([^"]+)"/\1/')
+    vault token lookup -format=json "$t" | jq -r .data.ttl
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  become: false
+  register: vault_transit_ttl
+  changed_when: false
+  check_mode: false
+  no_log: true
+  failed_when: vault_transit_ttl.rc != 0 or (vault_transit_ttl.stdout | int) < vault_transit_min_ttl
+  when: vault_transit_check | bool

@@ -1,0 +1,17 @@
+---
+# Bring a drained k3s node back. Expects: k8s_node
+
+- name: Wait until {{ k8s_node }} is Ready
+  command: kubectl get node {{ k8s_node }} -o jsonpath={.status.conditions[?(@.type=="Ready")].status}
+  delegate_to: localhost
+  become: false
+  register: k8s_node_ready
+  changed_when: false
+  retries: 30
+  delay: 10
+  until: k8s_node_ready.stdout == 'True'
+
+- name: Uncordon {{ k8s_node }}
+  command: kubectl uncordon {{ k8s_node }}
+  delegate_to: localhost
+  become: false

@@ -1,0 +1,241 @@
+---
+# Rolling upgrade of the Proxmox hosts, one node at a time.
+#
+# Packages are upgraded in place. The node is only rebooted when needed
+# (newer kernel, reboot-required, firmware update or force). Guest placement
+# is left to Proxmox HA: maintenance mode moves HA-managed guests away and
+# back. The only guests handled here are the k3s VMs: drain, shut down,
+# reboot, uncordon. Any failure stops the run and leaves the node as is.
+#
+#   ansible-playbook playbooks/operations/pve-rolling-upgrade.yaml --check   # show the plan
+#   ansible-playbook playbooks/operations/pve-rolling-upgrade.yaml --limit proxmox13
+#   ... -e firmware=true       # also apply BIOS updates from LVFS
+#   ... -e force_reboot=true   # reboot even if nothing requires it
+- name: Rolling upgrade - Proxmox hosts
+  hosts: pve
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars/maintenance.yaml
+  vars:
+    firmware: false
+    force_reboot: false
+    pve_node: "{{ inventory_hostname }}"
+    pve_peer: "{{ groups['pve'] | reject('equalto', inventory_hostname) | first }}"
+
+  tasks:
+
+    - name: Check cluster health before starting
+      include_tasks: tasks/cluster-health.yaml
+
+    # Upgrade in place
+
+    - name: Apt update
+      apt:
+        update_cache: yes
+
+    - name: Apt dist-upgrade
+      apt:
+        upgrade: dist
+        dpkg_options: force-confdef,force-confold
+
+    - name: Find newest installed kernel
+      shell: ls -1 /boot/vmlinuz-* | sed 's|/boot/vmlinuz-||' | sort -V | tail -1
+      register: newest_kernel
+      changed_when: false
+      check_mode: false
+
+    - name: Check if reboot required
+      stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Refresh firmware metadata
+      command: fwupdmgr refresh --force -y
+      changed_when: false
+      check_mode: false
+      when: firmware | bool
+
+    - name: Look for a system firmware update
+      command: fwupdmgr get-updates --json --no-unreported-check -y
+      register: fw_updates
+      changed_when: false
+      check_mode: false
+      failed_when: fw_updates.rc not in [0, 2]
+      when: firmware | bool
+
+    - name: Read current BIOS version
+      command: cat /sys/class/dmi/id/bios_version
+      register: bios_before
+      changed_when: false
+      check_mode: false
+
+    - name: List VMs on {{ pve_node }}
+      command: pvesh get /nodes/{{ pve_node }}/qemu --output-format json
+      register: pve_vms_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Decide whether to reboot
+      set_fact:
+        firmware_device_id: >-
+          {{ ((fw_updates.stdout | default('', true) or '{"Devices": []}') | from_json).Devices
+             | selectattr('Name', 'equalto', 'System Firmware')
+             | selectattr('Releases', 'defined') | map(attribute='DeviceId') | first | default('') }}
+        reboot_reasons: >-
+          {{ (['forced'] if force_reboot | bool else [])
+             + (['kernel ' ~ ansible_facts['kernel'] ~ ' -> ' ~ newest_kernel.stdout] if newest_kernel.stdout != ansible_facts['kernel'] else [])
+             + (['reboot-required'] if reboot_required.stat.exists else []) }}
+        pve_k8s_vms: >-
+          {{ pve_vms_raw.stdout | from_json | selectattr('status', 'equalto', 'running')
+             | selectattr('name', 'match', k8s_vm_pattern) | list }}
+
+    - name: Add firmware to reboot reasons
+      set_fact:
+        reboot_reasons: "{{ reboot_reasons + ['firmware update'] }}"
+      when: firmware_device_id != ''
+
+    - name: Show plan
+      debug:
+        msg:
+          reboot: "{{ reboot_reasons if reboot_reasons else 'not needed' }}"
+          firmware: "{{ 'update available (BIOS ' ~ bios_before.stdout ~ ')' if firmware_device_id != '' else 'no update / not checked' }}"
+          k8s_vms: "{{ pve_k8s_vms | map(attribute='name') | list }}"
+
+    - name: Stop here (check mode or no reboot needed)
+      meta: end_host
+      when: ansible_check_mode or reboot_reasons | length == 0
+
+    # Evacuate: k3s by hand, everything else through HA
+
+    - name: Drain k3s nodes hosted on {{ pve_node }}
+      include_tasks: tasks/k8s-drain.yaml
+      loop: "{{ pve_k8s_vms | map(attribute='name') | map('split', '.') | map('first') | list }}"
+      loop_control:
+        loop_var: k8s_node
+
+    - name: Shut down k3s VMs
+      command: qm shutdown {{ item.vmid }} --timeout 180
+      loop: "{{ pve_k8s_vms }}"
+      loop_control:
+        label: "{{ item.vmid }} {{ item.name }}"
+
+    - name: Enable HA maintenance mode
+      command: ha-manager crm-command node-maintenance enable {{ pve_node }}
+
+    - name: Wait for HA to move its guests off {{ pve_node }}
+      shell: >-
+        ha-manager status | grep -q "lrm {{ pve_node }} (maintenance mode"
+        && ! ha-manager status | grep -E "^service .* \({{ pve_node }}, (started|migrate|relocate|request_start)"
+      register: ha_evacuated
+      changed_when: false
+      retries: 60
+      delay: 10
+      until: ha_evacuated.rc == 0
+
+    - name: List guests still running (not HA-managed, stopped by the reboot)
+      shell: qm list | awk '$3 == "running" {print $2}'; pct list | awk '$2 == "running" {print $NF}'
+      register: still_running
+      changed_when: false
+
+    - name: Warn about guests the reboot will stop
+      debug:
+        msg: "Not HA-managed, will be stopped by the reboot: {{ still_running.stdout_lines }}"
+      when: still_running.stdout != ''
+
+    # Reboot
+
+    - name: Stage firmware update (flashed during the next boot)
+      command: fwupdmgr update {{ firmware_device_id }} -y --no-reboot-check --no-unreported-check
+      when: firmware_device_id != ''
+
+    - name: Ceph is clean before setting flags
+      command: ceph -s -f json
+      register: ceph_status
+      changed_when: false
+      failed_when: >-
+        (ceph_status.stdout | from_json).osdmap.num_up_osds != (ceph_status.stdout | from_json).osdmap.num_osds
+        or ((ceph_status.stdout | from_json).pgmap.pgs_by_state
+            | selectattr('state_name', 'equalto', 'active+clean') | map(attribute='count') | sum)
+           != (ceph_status.stdout | from_json).pgmap.num_pgs
+
+    - name: Set ceph noout and norebalance
+      command: ceph osd set {{ item }}
+      loop: [noout, norebalance]
+
+    - name: Reboot {{ pve_node }}
+      reboot:
+        msg: "Rebooting for maintenance (managed by Ansible)"
+        reboot_timeout: 1800
+        test_command: systemctl is-active pve-cluster
+
+    # Restore
+
+    - name: Wait for all OSDs up and all PGs active+clean
+      command: ceph -s -f json
+      delegate_to: "{{ pve_peer }}"
+      register: ceph_status
+      changed_when: false
+      retries: 60
+      delay: 10
+      until: >-
+        ceph_status.rc == 0
+        and (ceph_status.stdout | from_json).osdmap.num_up_osds == (ceph_status.stdout | from_json).osdmap.num_osds
+        and ((ceph_status.stdout | from_json).pgmap.pgs_by_state
+             | selectattr('state_name', 'equalto', 'active+clean') | map(attribute='count') | sum)
+            == (ceph_status.stdout | from_json).pgmap.num_pgs
+
+    - name: Unset ceph noout and norebalance
+      command: ceph osd unset {{ item }}
+      loop: [noout, norebalance]
+
+    - name: Read BIOS version after reboot
+      command: cat /sys/class/dmi/id/bios_version
+      register: bios_after
+      changed_when: false
+
+    - name: Report BIOS version
+      debug:
+        msg: "BIOS {{ bios_before.stdout }} -> {{ bios_after.stdout }}"
+
+    - name: Firmware update was applied
+      assert:
+        that: bios_after.stdout != bios_before.stdout
+        fail_msg: "BIOS is still {{ bios_after.stdout }}, the staged update did not apply"
+      when: firmware_device_id != ''
+
+    - name: Start k3s VMs
+      shell: qm status {{ item.vmid }} | grep -q running && echo running || qm start {{ item.vmid }}
+      register: k8s_vm_start
+      changed_when: k8s_vm_start.stdout != 'running'
+      loop: "{{ pve_k8s_vms }}"
+      loop_control:
+        label: "{{ item.vmid }} {{ item.name }}"
+
+    - name: Bring k3s nodes back
+      include_tasks: tasks/k8s-restore.yaml
+      loop: "{{ pve_k8s_vms | map(attribute='name') | map('split', '.') | map('first') | list }}"
+      loop_control:
+        loop_var: k8s_node
+
+    # HA moves its guests back once maintenance mode ends
+    - name: Disable HA maintenance mode
+      command: ha-manager crm-command node-maintenance disable {{ pve_node }}
+
+    - name: Wait for HA to leave maintenance mode
+      shell: ha-manager status | grep -qE "lrm {{ pve_node }} \((idle|active)"
+      register: ha_maint
+      changed_when: false
+      retries: 12
+      delay: 5
+      until: ha_maint.rc == 0
+
+    - name: Check cluster health after {{ pve_node }}
+      include_tasks: tasks/cluster-health.yaml
+
+    - name: Wait {{ between_nodes_pause }} seconds before next node
+      pause:
+        seconds: "{{ between_nodes_pause }}"
+      when: inventory_hostname != ansible_play_hosts_all[-1]

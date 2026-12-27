@@ -1,0 +1,40 @@
+---
+# The PVE kernel defaults to the performance governor, which pins the cores
+# at full clock and keeps the fans spinning. powersave (intel_pstate) still
+# boosts under load.
+- name: Persist powersave CPU governor
+  copy:
+    dest: /etc/tmpfiles.d/cpu-governor.conf
+    content: |
+      w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - powersave
+    mode: '0644'
+  register: cpu_governor
+
+- name: Apply CPU governor without reboot
+  command: systemd-tmpfiles --create /etc/tmpfiles.d/cpu-governor.conf
+  when: cpu_governor.changed
+
+# BIOS updates via LVFS. Recommends are skipped to avoid pulling in
+# modemmanager; udisks2 is required for fwupd to find the ESP.
+- name: Install fwupd
+  apt:
+    name:
+      - fwupd
+      - fwupd-amd64-signed
+      - udisks2
+    state: present
+    install_recommends: false
+
+- name: Point fwupd at the ESP
+  lineinfile:
+    path: /etc/fwupd/fwupd.conf
+    regexp: '^EspLocation='
+    line: EspLocation=/boot/efi
+    insertafter: '^\[fwupd\]'
+  register: fwupd_conf
+
+- name: Restart fwupd
+  systemd:
+    name: fwupd
+    state: restarted
+  when: fwupd_conf.changed

@@ -7,12 +7,16 @@
 - name: Allow ports through UFW
   ansible.builtin.command: ufw allow {{ item }}
   loop: "{{ ufw_ports }}"
+  register: ufw_allow
+  changed_when: "'Skipping' not in ufw_allow.stdout"
   notify: Reload UFW
 
-- name: Enable UFW
-  ansible.builtin.command: ufw --force enable
-
-- name: Ensure UFW status is active
+- name: Get UFW status
   ansible.builtin.command: ufw status verbose
   register: ufw_status
   changed_when: false
+
+# Only enable when inactive: a forced enable reloads every rule each run.
+- name: Enable UFW
+  ansible.builtin.command: ufw --force enable
+  when: "'Status: active' not in ufw_status.stdout"

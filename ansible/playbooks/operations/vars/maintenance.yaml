@@ -1,0 +1,30 @@
+---
+# Shared settings for the rolling maintenance playbooks.
+
+# Proxmox VMs whose name matches are k3s nodes; the k8s node name is the
+# VM name up to the first dot (k3s-server01.prod -> k3s-server01).
+k8s_vm_pattern: '^k3s-'
+
+# Single-replica deployments that tolerate a surge (new pod before old one
+# stops). Moved off a node before it is drained so there is no gap, e.g.
+# pods created while the injector is down start without their Vault sidecar.
+k8s_surge_restart:
+  - { namespace: vault, deployment: vault-agent-injector }
+  - { namespace: kube-system, deployment: coredns }
+  - { namespace: kube-system, deployment: traefik }
+
+# Single-instance deployments that must never run twice (Vault uses MySQL
+# storage without HA). Their pod is deleted first, then recreated elsewhere.
+k8s_recreate:
+  - { namespace: vault, deployment: vault }
+
+vault_namespace: vault
+vault_deployment: vault
+vault_config_map: vault-config
+vault_addr_in_pod: http://127.0.0.1:8400
+
+# Check the transit auto-unseal token when the Vault CLI is configured.
+vault_transit_check: "{{ lookup('env', 'VAULT_ADDR') | length > 0 }}"
+vault_transit_min_ttl: 3600
+
+between_nodes_pause: 60
