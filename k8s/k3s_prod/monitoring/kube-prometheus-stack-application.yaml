@@ -32,6 +32,19 @@ spec:
         kubeEtcd:
           enabled: false
 
+        kubelet:
+          serviceMonitor:
+            metricRelabelings:
+              # Chart default: reduce bucket cardinality of kubelet storage operations
+              - action: drop
+                sourceLabels: [__name__, le]
+                regex: (csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?
+              # k3s runs every component in one binary, so the kubelet /metrics also exposes the
+              # apiserver/etcd/scheduler metrics already scraped by the apiserver job
+              - action: drop
+                sourceLabels: [__name__]
+                regex: (apiserver|etcd|scheduler|apiextensions|workqueue)_.*
+
         # node_exporter already runs on every host through the ansible role (port 9100)
         nodeExporter:
           enabled: false
