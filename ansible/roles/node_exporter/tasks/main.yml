@@ -1,19 +1,74 @@
 ---
+# Previous deployment ran in docker, remove it to free port 9100
+- name: Check for the docker deployment
+  ansible.builtin.stat:
+    path: /opt/node_exporter/compose.yml
+  register: node_exporter_compose
+
+- name: Remove the docker deployment
+  community.docker.docker_compose_v2:
+    project_src: /opt/node_exporter
+    files:
+      - compose.yml
+    state: absent
+  when: node_exporter_compose.stat.exists
+
+- name: Remove the docker compose file
+  ansible.builtin.file:
+    path: /opt/node_exporter/compose.yml
+    state: absent
+
+- name: Create node_exporter user
+  ansible.builtin.user:
+    name: node_exporter
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
 - name: Create application directory
-  file:
-    path: "/opt/node_exporter"
+  ansible.builtin.file:
+    path: /opt/node_exporter
     state: directory
     mode: '0755'
 
-- name: Copy Docker Compose file
-  template:
-    src: compose.yml
-    dest: "/opt/node_exporter/compose.yml"
+- name: Set release facts
+  ansible.builtin.set_fact:
+    node_exporter_release: "node_exporter-{{ node_exporter_version }}.linux-{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+    node_exporter_url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}"
+
+- name: Download node_exporter
+  ansible.builtin.get_url:
+    url: "{{ node_exporter_url }}/{{ node_exporter_release }}.tar.gz"
+    dest: "/tmp/{{ node_exporter_release }}.tar.gz"
+    checksum: "sha256:{{ node_exporter_url }}/sha256sums.txt"
     mode: '0644'
 
-- name: Restart Docker Compose
-  community.docker.docker_compose_v2:
-    project_src: "/opt/node_exporter"
-    files:
-      - compose.yml
-    state: present
+- name: Extract node_exporter
+  ansible.builtin.unarchive:
+    src: "/tmp/{{ node_exporter_release }}.tar.gz"
+    dest: /opt/node_exporter
+    remote_src: true
+    creates: "/opt/node_exporter/{{ node_exporter_release }}/node_exporter"
+
+- name: Link node_exporter binary
+  ansible.builtin.file:
+    src: "/opt/node_exporter/{{ node_exporter_release }}/node_exporter"
+    dest: /usr/local/bin/node_exporter
+    state: link
+  notify: restart node_exporter
+
+- name: Deploy node_exporter systemd unit
+  ansible.builtin.template:
+    src: node_exporter.service.j2
+    dest: /etc/systemd/system/node_exporter.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart node_exporter
+
+- name: Ensure node_exporter is enabled and started
+  ansible.builtin.systemd:
+    name: node_exporter
+    state: started
+    enabled: true
+    daemon_reload: true

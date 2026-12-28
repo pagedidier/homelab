@@ -4,5 +4,3 @@ dependencies:
     vars:
       ufw_ports:
         - '9100'
-  - role: geerlingguy.docker
-  - role: docker_post_setup
