@@ -42,3 +42,12 @@ variable "uptimekuma_telegram_chat_id" {
   type = string
 }
 
+variable "exoscale_api_key" {
+  type = string
+}
+
+variable "exoscale_api_secret" {
+  type      = string
+  sensitive = true
+}
+

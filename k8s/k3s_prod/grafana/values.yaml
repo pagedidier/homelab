@@ -15,6 +15,15 @@ persistence:
   size: 10Gi
   existingClaim: ""
 
+# Load the dashboards and the Thanos datasource shipped by kube-prometheus-stack (k8s/k3s_prod/monitoring)
+sidecar:
+  dashboards:
+    enabled: true
+    searchNamespace: ALL
+  datasources:
+    enabled: true
+    searchNamespace: ALL
+
 ingress:
   enabled: true
   ingressClassName: traefik

@@ -98,3 +98,26 @@ module "k3s_prod_argo_homelab_repository" {
   vault_secret_key   = "argocd/argocd.twop.ch"
   secret_store_name  = "vault-infra-backend"
 }
+
+# Mounted by the Prometheus sidecar, Store Gateway and Compactor
+resource "kubernetes_secret_v1" "thanos_objstore" {
+  metadata {
+    name      = "thanos-objstore"
+    namespace = "monitoring"
+  }
+
+  data = {
+    "objstore.yml" = yamlencode({
+      type = "S3"
+      config = {
+        bucket     = aws_s3_bucket.thanos.bucket
+        endpoint   = "sos-${local.sos_zone}.exo.io"
+        region     = local.sos_zone
+        access_key = exoscale_iam_api_key.thanos.key
+        secret_key = exoscale_iam_api_key.thanos.secret
+      }
+    })
+  }
+
+  type = "Opaque"
+}

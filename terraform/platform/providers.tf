@@ -33,7 +33,36 @@ terraform {
       source  = "breml/uptimekuma"
       version = "0.7.0"
     }
+    exoscale = {
+      source  = "exoscale/exoscale"
+      version = "0.79.1"
+    }
+    # Only used to manage Exoscale SOS buckets, the exoscale provider has no bucket resource
+    aws = {
+      source  = "hashicorp/aws"
+      version = "6.75.0"
+    }
   }
+}
+
+provider "exoscale" {
+  key    = var.exoscale_api_key
+  secret = var.exoscale_api_secret
+}
+
+provider "aws" {
+  access_key = var.exoscale_api_key
+  secret_key = var.exoscale_api_secret
+  region     = local.sos_zone
+
+  endpoints {
+    s3 = "https://sos-${local.sos_zone}.exo.io"
+  }
+
+  skip_credentials_validation = true
+  skip_region_validation      = true
+  skip_requesting_account_id  = true
+  skip_metadata_api_check     = true
 }
 
 provider "infomaniak" {
