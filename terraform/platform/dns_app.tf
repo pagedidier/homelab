@@ -22,6 +22,14 @@ resource "infomaniak_record" "twop_prometheus" {
   target    = "proxy01.private.twop.ch"
 }
 
+resource "infomaniak_record" "twop_thanos" {
+  zone_fqdn = infomaniak_zone.twop.fqdn
+  source    = "thanos"
+  type      = "CNAME"
+  ttl       = "300"
+  target    = "proxy01.private.twop.ch"
+}
+
 resource "infomaniak_record" "twop_traefik" {
   zone_fqdn = infomaniak_zone.twop.fqdn
   source    = "traefik"

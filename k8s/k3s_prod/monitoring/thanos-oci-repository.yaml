@@ -1,0 +1,13 @@
+# Lets Argo CD pull the Thanos chart from the ghcr.io OCI registry (public, no credentials)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: thanos-community-oci
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: thanos-community
+  type: helm
+  url: ghcr.io/thanos-community/helm-charts
+  enableOCI: "true"

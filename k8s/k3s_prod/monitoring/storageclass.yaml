@@ -1,0 +1,9 @@
+# The Prometheus operator requires the storage class to exist. Nothing is provisioned,
+# the PVC binds to the static NFS PV k8s/k3s_prod/prometheus_old/pv.yaml (prometheus-pv)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: prometheus-static-nfs
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: Immediate

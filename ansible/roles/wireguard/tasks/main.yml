@@ -6,6 +6,13 @@
       - wireguard-tools
     state: present
 
+- name: Enable IP forwarding in sysctl
+  sysctl:
+    name: net.ipv4.ip_forward
+    value: '1'
+    state: present
+    reload: yes
+
 - name: Ensure /etc/wireguard exists
   ansible.builtin.file:
     path: /etc/wireguard
@@ -42,6 +49,26 @@
     mode: '0600'
   notify: restart wireguard
   register: wg0_conf
+
+# Ubuntu >= 26.04 ships an enforcing AppArmor profile for wg-quick that makes it
+# segfault inside LXC containers (and doesn't allow the ufw PostUp hooks anyway).
+- name: Check for wg-quick AppArmor profile
+  ansible.builtin.stat:
+    path: /etc/apparmor.d/wg-quick
+  register: wg_quick_apparmor
+
+- name: Disable wg-quick AppArmor profile
+  ansible.builtin.file:
+    src: /etc/apparmor.d/wg-quick
+    dest: /etc/apparmor.d/disable/wg-quick
+    state: link
+  register: wg_quick_apparmor_disabled
+  when: wg_quick_apparmor.stat.exists
+
+- name: Unload wg-quick AppArmor profile
+  ansible.builtin.command: apparmor_parser -R /etc/apparmor.d/wg-quick
+  when: wg_quick_apparmor_disabled is changed
+  failed_when: false
 
 - name: Enable and start WireGuard
   ansible.builtin.systemd:

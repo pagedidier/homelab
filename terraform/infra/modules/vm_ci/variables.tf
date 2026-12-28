@@ -94,3 +94,9 @@ variable "port" {
   default = 22
   type    = number
 }
+
+variable "ha_nodes" {
+  type        = list(string)
+  default     = []
+  description = "Proxmox nodes HA may run this guest on (node_name is preferred). Empty disables HA."
+}

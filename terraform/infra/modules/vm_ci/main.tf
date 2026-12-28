@@ -121,3 +121,23 @@ output "vm" {
     "port" : var.port
   }
 }
+
+# HA keeps the guest on node_name, moves it during maintenance and brings it back.
+resource "proxmox_haresource" "ha" {
+  count = length(var.ha_nodes) > 0 ? 1 : 0
+
+  resource_id = "vm:${proxmox_virtual_environment_vm.vm.id}"
+  state       = "started"
+  comment     = "Managed by Terraform"
+}
+
+resource "proxmox_harule" "ha" {
+  count = length(var.ha_nodes) > 0 ? 1 : 0
+
+  rule      = "ha-${replace(var.name, ".", "-")}"
+  type      = "node-affinity"
+  nodes     = { for n in var.ha_nodes : n => n == var.node_name ? 2 : 1 }
+  strict    = false
+  resources = [proxmox_haresource.ha[0].resource_id]
+  comment   = "Managed by Terraform"
+}

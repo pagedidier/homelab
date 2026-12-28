@@ -2,6 +2,7 @@ module "nlb01_vm" {
   source    = "./modules/vm_ci"
   name      = "nlb01"
   node_name = module.proxmox12.proxmox_data.node_name
+  ha_nodes  = local.ha_nodes
 
   init_ssh_keys      = var.init_ssh_keys
   init_user_password = var.init_user_password

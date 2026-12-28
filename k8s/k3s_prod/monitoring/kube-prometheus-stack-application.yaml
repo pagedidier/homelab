@@ -1,0 +1,175 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 96.11.0
+    helm:
+      valuesObject:
+        # Grafana has its own release, only ship the dashboards and datasource ConfigMaps
+        # (picked up by the grafana sidecar, see grafana/values.yaml)
+        grafana:
+          enabled: false
+          forceDeployDashboards: true
+          forceDeployDatasources: true
+          sidecar:
+            datasources:
+              # Query through Thanos so Grafana sees both recent and S3 data
+              url: http://thanos-query.monitoring.svc:9090/
+
+        # k3s embeds these in the k3s binary and binds their metrics on 127.0.0.1
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+
+        # node_exporter already runs on every host through the ansible role (port 9100)
+        nodeExporter:
+          enabled: false
+
+        kubeStateMetrics:
+          enabled: true
+
+        alertmanager:
+          enabled: false
+
+        prometheus:
+          # Headless service the Thanos querier discovers the sidecar gRPC endpoint through
+          thanosService:
+            enabled: true
+
+          ingress:
+            enabled: true
+            ingressClassName: traefik
+            annotations:
+              traefik.ingress.kubernetes.io/router.entrypoints: web-private
+            hosts:
+              - prometheus.twop.ch
+            paths:
+              - /
+
+          prometheusSpec:
+            # Long term storage is S3 through the Thanos sidecar. Keep 60d locally until the
+            # historical blocks are uploaded, then drop to a few days (see monitoring/README.md)
+            retention: 60d
+            retentionSize: 90GB
+            enableAdminAPI: false
+
+            # Identifies this Prometheus in the bucket, the operator adds prometheus/prometheus_replica
+            externalLabels:
+              cluster: k3s-prod
+
+            thanos:
+              objectStorageConfig:
+                existingSecret:
+                  name: thanos-objstore
+                  key: objstore.yml
+              additionalArgs:
+                # Also ship the blocks already compacted by the previous Prometheus
+                - name: shipper.upload-compacted
+
+            # Pick up every ServiceMonitor/PodMonitor/PrometheusRule in the cluster,
+            # not only the ones labelled with the helm release
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+            scrapeConfigSelectorNilUsesHelmValues: false
+
+            # Existing TSDB on the NFS share is owned by nobody (65534) and sits at the volume root
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65534
+              runAsGroup: 65534
+              fsGroup: 65534
+
+            storageSpec:
+              disableMountSubPath: true
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: prometheus-static-nfs
+                  accessModes:
+                    - ReadWriteMany
+                  resources:
+                    requests:
+                      storage: 100Gi
+
+            resources:
+              requests:
+                cpu: 500m
+                memory: 1Gi
+              limits:
+                memory: 3Gi
+
+            # Hosts outside the cluster, discovered through the SRV records in terraform/platform/dns_prometheus.tf
+            additionalScrapeConfigs:
+              - job_name: proxmox_graphite_exporter
+                dns_sd_configs:
+                  - names: ["_graphite-exporter._tcp.twop.ch"]
+                    type: SRV
+                    refresh_interval: 30s
+
+              - job_name: proxmox_node_exporter
+                dns_sd_configs:
+                  - names: ["_node-exporter._tcp.twop.ch"]
+                    type: SRV
+                    refresh_interval: 30s
+
+              - job_name: ceph_exporter
+                dns_sd_configs:
+                  - names: ["_ceph-exporter._tcp.twop.ch"]
+                    type: SRV
+                    refresh_interval: 30s
+
+              - job_name: cadvisor-lxc
+                metric_relabel_configs:
+                  - source_labels: ["id"]
+                    regex: ".*lxc/([0-9]+).*"
+                    target_label: lxc_id
+                    replacement: "$1"
+                  - source_labels: ["id"]
+                    regex: ".*/system.slice/([^/]+)"
+                    target_label: systemd_service
+                    replacement: "$1"
+                dns_sd_configs:
+                  - names: ["_cadvisor-lxc._tcp.twop.ch"]
+                    type: SRV
+                    refresh_interval: 30s
+
+              - job_name: cadvisor-docker
+                dns_sd_configs:
+                  - names: ["_cadvisor-docker._tcp.twop.ch"]
+                    type: SRV
+                    refresh_interval: 30s
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  # The caBundle is injected by the chart's admission patch job, don't revert it to the empty chart value
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # The prometheus-operator CRDs are too big for client-side apply
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true

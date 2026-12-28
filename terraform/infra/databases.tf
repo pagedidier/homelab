@@ -6,6 +6,7 @@ module "database-prod" {
 
   name      = "database.prod"
   node_name = module.proxmox12.proxmox_data.node_name
+  ha_nodes  = local.ha_nodes
   node_ip   = module.proxmox12.proxmox.ip
 
   cpu_cores = 2

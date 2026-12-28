@@ -2,6 +2,7 @@ module "ai-worker" {
   source    = "./modules/vm"
   name      = "ai-worker"
   node_name = module.proxmox13.proxmox_data.node_name
+  ha_nodes  = local.ha_nodes
 
   init_ssh_keys      = var.init_ssh_keys
   init_user_password = var.init_user_password

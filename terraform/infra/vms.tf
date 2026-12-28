@@ -2,6 +2,7 @@ module "anywhere" {
   source    = "./modules/vm"
   name      = "anywhere"
   node_name = module.proxmox11.proxmox_data.node_name
+  ha_nodes  = local.ha_nodes
 
   init_ssh_keys      = var.init_ssh_keys
   init_user_password = var.init_user_password
