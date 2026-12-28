@@ -38,3 +38,12 @@ generate_inventory_platform: generate_inventory_infra install
 
 generate_inventory_vault: generate_inventory_infra install
     {{ venv }}/bin/python {{ script_dir }}/{{ script }} > terraform/vault/infra/inventory.yaml
+
+# Resource recommendations from Thanos (k8s/k3s_prod/monitoring), history in hours
+krr history="168" *args="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    kubectl -n monitoring port-forward svc/thanos-query 19090:9090 >/dev/null &
+    trap "kill $!" EXIT
+    until curl -sf localhost:19090/-/ready >/dev/null; do sleep 1; done
+    krr simple -p http://localhost:19090 --history_duration {{ history }} {{ args }}
