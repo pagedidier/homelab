@@ -26,6 +26,111 @@ stages:
   - update
   - ai
 
+# OpenTofu component: https://gitlab.com/components/opentofu
+# gitlab-tofu configures the GitLab http backend from GITLAB_TOFU_STATE_NAME and CI_JOB_TOKEN,
+# so no backend-config.json is needed. Jobs below are completed (before_script, needs) further down.
+include:
+  # infra
+  - component: $CI_SERVER_FQDN/components/opentofu/validate@5.3.0
+    inputs: &tofu_infra
+      as: validate_infra
+      stage: validate_infra
+      root_dir: terraform/infra
+      state_name: infra
+      lockfile: readonly
+      rules: &infra_rules
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+          changes: &infra_changes
+            - terraform/infra/**
+        - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+          changes: *infra_changes
+  - component: $CI_SERVER_FQDN/components/opentofu/plan@5.3.0
+    inputs:
+      <<: *tofu_infra
+      as: plan_infra
+      stage: plan_infra
+  - component: $CI_SERVER_FQDN/components/opentofu/apply@5.3.0
+    inputs:
+      <<: *tofu_infra
+      as: apply_infra
+      stage: apply_infra
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+          changes: *infra_changes
+          when: manual
+
+  # vault/infra (depends on the generated inventory: servers running the gitlab_registry role)
+  - component: $CI_SERVER_FQDN/components/opentofu/validate@5.3.0
+    inputs: &tofu_vault
+      as: validate_vault
+      stage: validate_vault
+      root_dir: terraform/vault/infra
+      state_name: vault-infra
+      lockfile: readonly
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+          changes: &vault_infra_changes
+            - terraform/vault/**
+            - terraform/infra/**
+            - ansible/playbooks/servers/**
+            - ansible/roles/*/meta/**
+            - ansible/roles/*/*/meta/**
+            - terraform/platform/role_exporter.py
+        - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+          changes: *vault_infra_changes
+  - component: $CI_SERVER_FQDN/components/opentofu/plan@5.3.0
+    inputs:
+      <<: *tofu_vault
+      as: plan_vault
+      stage: plan_vault
+  - component: $CI_SERVER_FQDN/components/opentofu/apply@5.3.0
+    inputs:
+      <<: *tofu_vault
+      as: apply_vault
+      stage: apply_vault
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+          changes: *vault_infra_changes
+          when: manual
+
+  # platform (depends on the generated inventory: roles of each server)
+  - component: $CI_SERVER_FQDN/components/opentofu/validate@5.3.0
+    inputs: &tofu_platform
+      as: validate_platform
+      stage: validate_platform
+      root_dir: terraform/platform
+      state_name: platform
+      lockfile: readonly
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+          changes: &platform_changes
+            - terraform/platform/**
+            - terraform/infra/**
+            - ansible/playbooks/servers/**
+            - ansible/roles/*/meta/**
+            - ansible/roles/*/*/meta/**
+        - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+          changes: *platform_changes
+  - component: $CI_SERVER_FQDN/components/opentofu/plan@5.3.0
+    inputs:
+      <<: *tofu_platform
+      as: plan_platform
+      stage: plan_platform
+  - component: $CI_SERVER_FQDN/components/opentofu/apply@5.3.0
+    inputs:
+      <<: *tofu_platform
+      as: apply_platform
+      stage: apply_platform
+      rules:
+        - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+          changes: *platform_changes
+          when: manual
+
+# same image as the component jobs, for the jobs that only read the infra state
+.tofu_image: &tofu_image
+  name: $CI_TEMPLATE_REGISTRY_HOST/components/opentofu/gitlab-opentofu:5.3.0-opentofu1.13.11-alpine
+  pull_policy: if-not-present
+
 .install_just: &install_just
   - apk add --no-cache just bash python3 py3-pip
 
@@ -36,11 +141,8 @@ stages:
   - mv vault/vault /usr/local/bin/
   - vault login -no-print $(vault write -field=token auth/approle/gitlab_repo/login role_id=$VAULT_ROLE_ID secret_id=$VAULT_SECRET_ID)
 
-.install_terraform: &install_terraform
-  - apk add --no-cache curl unzip
-  - curl -fsSL https://releases.hashicorp.com/terraform/1.14.3/terraform_1.14.3_linux_amd64.zip -o terraform.zip
-  - unzip terraform.zip -d terraform
-  - mv terraform/terraform /usr/local/bin/
+.install_tofu: &install_tofu
+  - apk add --no-cache opentofu
 
 .get_vault_secrets: &get_vault_secrets
   - apk add --no-cache jq
@@ -65,56 +167,78 @@ stages:
   before_script:
     - *install_claude
 
-# summary of the plan rendered in the merge request widget
-# https://docs.gitlab.com/user/project/merge_requests/reports/#terraform-reports
-.terraform_plan_report: &terraform_plan_report
-  - terraform show -json tfplan | jq -r '([.resource_changes[]?.change.actions?]|flatten)|{"create":(map(select(.=="create"))|length),"update":(map(select(.=="update"))|length),"delete":(map(select(.=="delete"))|length)}' > tfplan.json
-
-.default_terraform_setup_infra: &terraform_setup_infra
-  - cd terraform/infra
-  - terraform init -backend-config=backend-config.json
+# plan/apply: provider secrets come from vault (ephemeral resources use ~/.vault-token)
+.tofu_setup_infra: &tofu_setup_infra
+  - *install_vault
+  - *get_vault_secrets
   - apk add --no-cache openssh
   - eval $(ssh-agent -s)
   - echo "$SSH_PRIVATE_KEY" | base64 -d | tr -d '\r' | ssh-add -
 
-.default_terraform_setup_vault: &terraform_setup_vault
-  - cd terraform/vault/infra
-  - terraform init -backend-config=backend-config.json
-  # kubernetes provider (vault-approle-credentials secret for external-secrets)
+.tofu_setup_kube: &tofu_setup_kube
+  - *install_vault
+  - *get_vault_secrets
+  # kubernetes provider
   - mkdir -p ~/.kube
   - vault kv get -field=kubeconfig kubernetes/k3s.prod.twop.ch | base64 -d > ~/.kube/config
 
-# vault/infra depends on the generated inventory (servers running the gitlab_registry role)
-.vault_infra_changes: &vault_infra_changes
-  - terraform/vault/**
-  - terraform/infra/**
-  - ansible/playbooks/servers/**
-  - ansible/roles/*/meta/**
-  - ansible/roles/*/*/meta/**
-  - terraform/platform/role_exporter.py
+plan_infra:
+  needs: [ validate_infra ]
+  before_script: *tofu_setup_infra
 
-# platform depends on the generated inventory (roles of each server)
-.platform_changes: &platform_changes
-  - terraform/platform/**
-  - terraform/infra/**
-  - ansible/playbooks/servers/**
-  - ansible/roles/*/meta/**
-  - ansible/roles/*/*/meta/**
+apply_infra:
+  needs: [ plan_infra ]
+  before_script: *tofu_setup_infra
 
-.default_terraform_setup_plateform: &terraform_setup_plateform
-  - cd terraform/platform
-  - terraform init -backend-config=backend-config.json
-  - mkdir -p ~/.kube
-  - vault kv get -field=kubeconfig kubernetes/k3s.prod.twop.ch | base64 -d > ~/.kube/config
-
-generate_inventory_infra:
-  stage: generate_inventory_infra
+validate_vault:
   before_script:
     - *install_just
-    - *install_terraform
-    - *install_vault
-    - *get_vault_secrets
-    - *terraform_setup_infra
+    - just generate_inventory_vault
+
+plan_vault:
+  needs: [ validate_vault ]
+  before_script:
+    - *tofu_setup_kube
+    - *install_just
+    - just generate_inventory_vault
+
+apply_vault:
+  needs: [ plan_vault ]
+  before_script: *tofu_setup_kube
+
+validate_platform:
+  before_script:
+    - *install_just
+    - just generate_inventory_platform
+
+plan_platform:
+  needs: [ validate_platform ]
+  before_script:
+    - *tofu_setup_kube
+    - *install_just
+    - just generate_inventory_platform
+
+apply_platform:
+  needs: [ plan_platform ]
+  before_script: *tofu_setup_kube
+
+# inventories are generated from the infra state outputs only (no provider secrets needed)
+.generate_inventory: &generate_inventory
+  image: *tofu_image
+  before_script:
+    - *install_just
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+      changes:
+        - terraform/infra/**
+        - ansible/playbooks/servers/**
+        - ansible/roles/*/meta/**
+        - ansible/roles/*/*/meta/**
+        - terraform/platform/role_exporter.py
+
+generate_inventory_infra:
+  <<: *generate_inventory
+  stage: generate_inventory_infra
   script:
     - just generate_inventory_infra
   artifacts:
@@ -122,238 +246,25 @@ generate_inventory_infra:
       - ansible/inventory/inventory.yaml
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes:
-        - terraform/infra/**
-    - when: never
+      changes: *infra_changes
 
 generate_inventory_platform:
+  <<: *generate_inventory
   stage: generate_inventory_platform
-  before_script:
-    - *install_just
-    - *install_terraform
-    - *install_vault
-    - *get_vault_secrets
-    - *terraform_setup_infra
   script:
     - just generate_inventory_platform
   artifacts:
     paths:
       - terraform/platform/inventory.yaml
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes:
-        - terraform/infra/**
-        - ansible/playbooks/servers/**
-        - ansible/roles/*/meta/**
-        - ansible/roles/*/*/meta/**
-        - terraform/platform/role_exporter.py
-    - when: never
 
 generate_inventory_vault:
+  <<: *generate_inventory
   stage: generate_inventory_vault
-  before_script:
-    - *install_just
-    - *install_terraform
-    - *install_vault
-    - *get_vault_secrets
-    - *terraform_setup_infra
   script:
     - just generate_inventory_vault
   artifacts:
     paths:
       - terraform/vault/infra/inventory.yaml
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes:
-        - terraform/infra/**
-        - ansible/playbooks/servers/**
-        - ansible/roles/*/meta/**
-        - ansible/roles/*/*/meta/**
-        - terraform/platform/role_exporter.py
-    - when: never
-
-validate_infra:
-  stage: validate_infra
-  before_script:
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_infra
-  script:
-    - terraform validate
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - terraform/infra/**
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes:
-        - terraform/infra/**
-    - when: never
-
-plan_infra:
-  stage: plan_infra
-  needs: [ validate_infra ]
-  before_script:
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_infra
-  script:
-    - terraform plan -out=tfplan
-    - *terraform_plan_report
-  artifacts:
-    paths:
-      - terraform/infra/tfplan
-    reports:
-      terraform: terraform/infra/tfplan.json
-    expire_in: 1 hour
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - terraform/infra/**
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes:
-        - terraform/infra/**
-    - when: never
-
-apply_infra:
-  stage: apply_infra
-  when: manual
-  needs: [ plan_infra ]
-  before_script:
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_infra
-  script:
-    - terraform apply -auto-approve tfplan
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes:
-        - terraform/infra/**
-    - when: never
-
-validate_vault:
-  stage: validate_vault
-  before_script:
-    - *install_just
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_vault
-    - just generate_inventory_vault
-  script:
-    - terraform validate
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *vault_infra_changes
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes: *vault_infra_changes
-    - when: never
-
-plan_vault:
-  stage: plan_vault
-  needs: [ validate_vault ]
-  before_script:
-    - *install_just
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_vault
-    - just generate_inventory_vault
-  script:
-    - terraform plan -out=tfplan
-    - *terraform_plan_report
-  artifacts:
-    paths:
-      - terraform/vault/infra/tfplan
-      - terraform/vault/infra/inventory.yaml
-    reports:
-      terraform: terraform/vault/infra/tfplan.json
-    expire_in: 1 hour
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *vault_infra_changes
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes: *vault_infra_changes
-    - when: never
-
-apply_vault:
-  stage: apply_vault
-  when: manual
-  needs: [ plan_vault ]
-  before_script:
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_vault
-  script:
-    - terraform apply -auto-approve tfplan
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes: *vault_infra_changes
-    - when: never
-
-validate_platform:
-  stage: validate_platform
-  before_script:
-    - *install_just
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_plateform
-    - just generate_inventory_platform
-  script:
-    - terraform validate
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *platform_changes
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes: *platform_changes
-    - when: never
-
-plan_platform:
-  stage: plan_platform
-  needs:
-    - job: validate_platform
-  before_script:
-    - *install_just
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_plateform
-    - just generate_inventory_platform
-  script:
-    - terraform plan -out=tfplan
-    - *terraform_plan_report
-  artifacts:
-    paths:
-      - terraform/platform/tfplan
-    reports:
-      terraform: terraform/platform/tfplan.json
-    expire_in: 1 hour
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: *platform_changes
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes: *platform_changes
-    - when: never
-
-apply_platform:
-  stage: apply_platform
-  when: manual
-  needs: [ plan_platform ]
-  before_script:
-    - *install_vault
-    - *install_terraform
-    - *get_vault_secrets
-    - *terraform_setup_plateform
-  script:
-    - terraform apply -auto-approve tfplan
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
-      changes: *platform_changes
-    - when: never
 
 update-version:
   stage: update
@@ -400,14 +311,14 @@ ai:implement-mr:
       default: 1
   before_script:
     - *install_claude
-    - *install_terraform
+    - *install_tofu
     - apk add --no-cache helm yamllint
   script:
     - export CURRENT_ISSUE_ID="${{ job.inputs.issue_id }}"
     - >
       claude -p "Follow the instructions in .agent/ISSUE_IMPLEMENTER.md to implement issue id $CURRENT_ISSUE_ID and open its merge request"
       --permission-mode acceptEdits
-      --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(terraform fmt:*),Bash(terraform init:*),Bash(terraform validate:*),Bash(terraform -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
+      --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(tofu fmt:*),Bash(tofu init:*),Bash(tofu validate:*),Bash(tofu -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
       --max-turns 150
       --verbose
 
@@ -419,12 +330,12 @@ ai:address-review:
     - when: never
   before_script:
     - *install_claude
-    - *install_terraform
+    - *install_tofu
     - apk add --no-cache helm yamllint
   script:
     - >
       claude -p "Follow the instructions in .agent/ISSUE_IMPLEMENTER.md, but only address the unresolved review comments on MR id $CI_MERGE_REQUEST_IID"
       --permission-mode acceptEdits
-      --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(terraform fmt:*),Bash(terraform init:*),Bash(terraform validate:*),Bash(terraform -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
+      --allowedTools "Read,Glob,Grep,Edit,Write,Skill,Bash(glab:*),Bash(git:*),Bash(tofu fmt:*),Bash(tofu init:*),Bash(tofu validate:*),Bash(tofu -chdir=*),Bash(helm lint:*),Bash(helm template:*),Bash(yamllint:*)"
       --max-turns 100
       --verbose

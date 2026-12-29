@@ -46,9 +46,9 @@ You are an agent specialized in implementing a **single, specific** GitLab issue
 - Follow the conventions in `ARCHITECTURE.md`:
     - Naming: hosts `<role><nn>[.<env>]`, values files `<app>.<env>.values.yaml`.
     - Pin image tags and provider/chart versions explicitly so Renovate can manage them.
-    - Run `terraform fmt` on changed Terraform directories.
+    - Run `tofu fmt` on changed Terraform directories.
 - **Never edit generated files**: `ansible/inventory/inventory.yaml`, `terraform/platform/inventory.yaml`.
-- **Never commit secrets**: credentials live in Vault (`.ci/retrieve_secrets.sh`, Vault k8s auth, External Secrets). Do not create or commit `backend-config.json`, `*.tfvars`, kubeconfigs, or tokens. Reference secrets through Vault paths or `ExternalSecret` resources instead.
+- **Never commit secrets**: credentials live in Vault (`.ci/retrieve_secrets.sh`, Vault k8s auth, External Secrets). Do not create or commit `*.tfvars`, kubeconfigs, or tokens. Reference secrets through Vault paths or `ExternalSecret` resources instead.
 - Keep the change scoped to the issue: do not refactor unrelated code or bump unrelated versions.
 
 ### 5. Local Validation
@@ -56,7 +56,7 @@ You cannot reach the homelab (Proxmox, k3s, Vault, Terraform state) from this en
 
 | Layer | Local checks |
 | --- | --- |
-| Terraform (`infra`, `platform`) | `terraform fmt -check -recursive terraform/<project>`; `terraform -chdir=terraform/<project> init -backend=false && terraform -chdir=terraform/<project> validate` |
+| Terraform (`infra`, `vault/infra`, `platform`, run with OpenTofu) | `tofu fmt -check -recursive terraform/<project>`; `tofu -chdir=terraform/<project> init -backend=false && tofu -chdir=terraform/<project> validate` |
 | Ansible | `ansible-playbook --syntax-check -i localhost, <playbook>`; `ansible-lint <playbook or role>` if available |
 | Helm charts | `helm lint charts/<app> -f k8s/k3s_prod/<app>/<app>.<env>.values.yaml`; `helm template` to inspect the rendered manifests |
 | Manifests / YAML | `yamllint` or `python3 -c 'import yaml,sys; list(yaml.safe_load_all(open(sys.argv[1])))' <file>` |
