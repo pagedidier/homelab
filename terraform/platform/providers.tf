@@ -1,4 +1,6 @@
 terraform {
+  # ephemeral resources and write-only attributes
+  required_version = ">= 1.11"
   backend "http" {}
   required_providers {
     gitlab = {
@@ -46,13 +48,13 @@ terraform {
 }
 
 provider "exoscale" {
-  key    = var.exoscale_api_key
-  secret = var.exoscale_api_secret
+  key    = local.secrets.exoscale_api_key
+  secret = local.secrets.exoscale_api_secret
 }
 
 provider "aws" {
-  access_key = var.exoscale_api_key
-  secret_key = var.exoscale_api_secret
+  access_key = local.secrets.exoscale_api_key
+  secret_key = local.secrets.exoscale_api_secret
   region     = local.sos_zone
 
   endpoints {
@@ -66,17 +68,17 @@ provider "aws" {
 }
 
 provider "infomaniak" {
-  token = var.infomaniak_token
+  token = local.secrets.infomaniak_token
 }
 
 provider "mysql" {
-  endpoint = var.database["database.prod"].endpoint
-  username = var.database["database.prod"].username
-  password = var.database["database.prod"].password
+  endpoint = local.secrets.database["database.prod"].endpoint
+  username = local.secrets.database["database.prod"].username
+  password = local.secrets.database["database.prod"].password
 }
 
 provider "gitlab" {
-  token = var.gitlab_pat
+  token = local.secrets.gitlab_pat
 }
 
 provider "docker" {
@@ -106,12 +108,12 @@ provider "helm" {
 }
 
 provider "vault" {
-  address = var.vault_addr
-  token   = var.vault_token
+  address = local.secrets.vault_addr
+  token   = local.secrets.vault_token
 }
 
 provider "uptimekuma" {
-  endpoint = var.uptimekuma_addr
-  username = var.uptimekuma_username
-  password = var.uptimekuma_password
+  endpoint = local.secrets.uptimekuma_addr
+  username = local.secrets.uptimekuma_username
+  password = local.secrets.uptimekuma_password
 }
