@@ -5,7 +5,6 @@ module "ai-worker" {
   ha_nodes  = local.ha_nodes
 
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 8192
   nb_cpus            = 4

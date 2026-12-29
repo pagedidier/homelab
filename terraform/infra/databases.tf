@@ -1,8 +1,7 @@
 module "database-prod" {
   source = "./modules/ct"
 
-  init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
+  init_ssh_keys = var.init_ssh_keys
 
   name      = "database.prod"
   node_name = module.proxmox12.proxmox_data.node_name

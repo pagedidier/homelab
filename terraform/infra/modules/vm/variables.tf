@@ -1,6 +1,3 @@
-variable "init_user_password" {
-}
-
 variable "init_user_username" {
 }
 
@@ -102,7 +99,7 @@ variable "bios" {
 }
 
 variable "started" {
-  type = bool
+  type    = bool
   default = true
 }
 
@@ -110,4 +107,10 @@ variable "ha_nodes" {
   type        = list(string)
   default     = []
   description = "Proxmox nodes HA may run this guest on (node_name is preferred). Empty disables HA."
+}
+
+variable "secrets_mount" {
+  description = "KV v2 mount of the per server secrets (readable by the server's own approle)"
+  type        = string
+  default     = "servers"
 }
