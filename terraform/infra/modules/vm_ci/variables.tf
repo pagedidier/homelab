@@ -1,6 +1,3 @@
-variable "init_user_password" {
-}
-
 variable "init_user_username" {
 }
 

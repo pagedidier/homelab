@@ -1,8 +1,3 @@
-variable "init_user_password" {
-  type    = string
-  default = ""
-}
-
 variable "init_user_username" {
   type    = string
   default = ""

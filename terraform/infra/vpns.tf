@@ -1,14 +1,13 @@
 module "vpn" {
   source = "./modules/ct"
 
-  init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
+  init_ssh_keys = var.init_ssh_keys
 
   name      = "vpn"
   node_name = module.proxmox11.proxmox_data.node_name
   ha_nodes  = local.ha_nodes
   node_ip   = module.proxmox11.proxmox.ip
-  started = false
+  started   = false
 
 
   cpu_cores = 2
@@ -40,8 +39,7 @@ resource "infomaniak_record" "vpn" {
 module "vpn01" {
   source = "./modules/ct"
 
-  init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
+  init_ssh_keys = var.init_ssh_keys
 
   name      = "vpn01"
   node_name = module.proxmox13.proxmox_data.node_name

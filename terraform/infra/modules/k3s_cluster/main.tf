@@ -9,7 +9,6 @@ module "k3s_nodes_tmp" {
   name               = "k3s-${format("%02d", count.index + 1)}.${var.environment}"
   node_name          = var.node_array[count.index]
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 8192
 

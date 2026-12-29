@@ -4,7 +4,6 @@ module "k3s-server01-prod" {
   node_name = module.proxmox11.proxmox_data.node_name
 
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 16384
   ip                 = "192.168.1.51/16"
@@ -33,7 +32,6 @@ module "k3s-server02-prod" {
   node_name = module.proxmox12.proxmox_data.node_name
 
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 16384
   ip                 = "192.168.1.52/16"
@@ -61,7 +59,6 @@ module "k3s-server03-prod" {
   node_name = module.proxmox13.proxmox_data.node_name
 
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 16384
   ip                 = "192.168.1.53/16"

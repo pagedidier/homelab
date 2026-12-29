@@ -1,6 +1,3 @@
-variable "init_user_password" {
-}
-
 variable "init_ssh_keys" {
 }
 
@@ -76,4 +73,10 @@ variable "ha_nodes" {
   type        = list(string)
   default     = []
   description = "Proxmox nodes HA may run this guest on (node_name is preferred). Empty disables HA."
+}
+
+variable "secrets_mount" {
+  description = "KV v2 mount of the per server secrets (readable by the server's own approle)"
+  type        = string
+  default     = "servers"
 }

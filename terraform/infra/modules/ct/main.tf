@@ -4,6 +4,14 @@ terraform {
       source  = "bpg/proxmox"
       version = "0.127.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "3.9.1"
+    }
+    vault = {
+      source  = "hashicorp/vault"
+      version = "5.14.0"
+    }
   }
 }
 
@@ -20,7 +28,7 @@ resource "proxmox_virtual_environment_container" "ct" {
   initialization {
     hostname = var.name
     user_account {
-      password = var.init_user_password
+      password = random_password.init_user.result
       keys     = var.init_ssh_keys
     }
 
@@ -57,6 +65,11 @@ resource "proxmox_virtual_environment_container" "ct" {
   }
 
   unprivileged = true
+
+  # the init password is only set at creation: existing guests keep the one they were created with
+  lifecycle {
+    ignore_changes = [initialization[0].user_account[0].password]
+  }
 
 }
 
@@ -118,4 +131,19 @@ resource "proxmox_harule" "ha" {
   strict    = false
   resources = [proxmox_haresource.ha[0].resource_id]
   comment   = "Managed by Terraform"
+}
+
+# Init user password, one per server, readable by the server's own approle (servers/<name>/*)
+resource "random_password" "init_user" {
+  length           = 32
+  override_special = "-_.+="
+}
+
+resource "vault_kv_secret_v2" "init_user" {
+  mount = var.secrets_mount
+  name  = "${var.name}/init_user"
+  data_json = jsonencode({
+    username = var.username
+    password = random_password.init_user.result
+  })
 }

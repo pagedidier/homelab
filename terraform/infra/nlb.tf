@@ -5,7 +5,6 @@ module "nlb01_vm" {
   ha_nodes  = local.ha_nodes
 
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 4096
   ip                 = "192.168.1.241/16"

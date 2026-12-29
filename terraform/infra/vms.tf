@@ -5,7 +5,6 @@ module "anywhere" {
   ha_nodes  = local.ha_nodes
 
   init_ssh_keys      = var.init_ssh_keys
-  init_user_password = var.init_user_password
   init_user_username = var.init_user_username
   ram_in_bytes       = 8192
   ip                 = "192.168.200.1/16"
@@ -13,6 +12,6 @@ module "anywhere" {
   volume_name        = "vm-disks"
   domain_name        = infomaniak_zone.twop.fqdn
   main_disk_backup   = false
-  started = false
+  started            = false
   tags               = []
 }
