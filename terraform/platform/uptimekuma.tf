@@ -1,6 +1,6 @@
 resource "uptimekuma_monitor_http" "divertin" {
-  name     = "Divert'in website"
-  url      = "https://divertin.ch"
+  name        = "Divert'in website"
+  url         = "https://divertin.ch"
   interval    = 60
   timeout     = 30
   max_retries = 3
@@ -14,7 +14,7 @@ resource "uptimekuma_monitor_http" "echoduchene" {
   timeout     = 30
   max_retries = 3
   active      = true
-  ignore_tls                 = true
+  ignore_tls  = true
 }
 
 resource "uptimekuma_monitor_http" "k3s_prod" {
@@ -117,8 +117,10 @@ resource "uptimekuma_monitor_http" "prometheus" {
 }
 
 resource "uptimekuma_notification_telegram" "example" {
-  name       = "Telegram Notifications"
-  bot_token  = var.uptimekuma_telegram_bot_token
-  chat_id    = var.uptimekuma_telegram_chat_id
-  is_default = false
+  name = "Telegram Notifications"
+  # Bump the version to push a new token
+  bot_token_wo         = local.secrets.uptimekuma_telegram_bot_token
+  bot_token_wo_version = 1
+  chat_id              = var.uptimekuma_telegram_chat_id
+  is_default           = false
 }

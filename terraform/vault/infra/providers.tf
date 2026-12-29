@@ -1,4 +1,6 @@
 terraform {
+  # ephemeral resources and write-only attributes
+  required_version = ">= 1.11"
   backend "http" {}
   required_providers {
     gitlab = {
@@ -17,12 +19,12 @@ terraform {
 }
 
 provider "gitlab" {
-  token = var.gitlab_pat
+  token = local.secrets.gitlab_pat
 }
 
 provider "vault" {
   address = var.vault_addr
-  token   = var.vault_token
+  token   = local.secrets.vault_token
 }
 provider "kubernetes" {
   config_path = "~/.kube/config"

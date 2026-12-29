@@ -1,4 +1,6 @@
 terraform {
+  # ephemeral resources and write-only attributes
+  required_version = ">= 1.11"
   backend "http" {}
   required_providers {
     proxmox = {
@@ -30,25 +32,25 @@ terraform {
 
 
 provider "infomaniak" {
-  token = var.infomaniak_token
+  token = local.secrets.infomaniak_token
 }
 
 provider "proxmox" {
-  endpoint = var.pvc["pvc01"].proxmox_endpoint
-  username = var.pvc["pvc01"].proxmox_username
-  password = var.pvc["pvc01"].proxmox_password
+  endpoint = local.secrets.pvc["pvc01"].proxmox_endpoint
+  username = local.secrets.pvc["pvc01"].proxmox_username
+  password = local.secrets.pvc["pvc01"].proxmox_password
   insecure = true
   ssh {
     agent    = true
-    username = var.pvc["pvc01"].proxmox_ssh_user
+    username = local.secrets.pvc["pvc01"].proxmox_ssh_user
   }
 }
 
 provider "gitlab" {
-  token = var.gitlab_pat
+  token = local.secrets.gitlab_pat
 }
 
 provider "vault" {
-  address = var.vault_addr
-  token   = var.vault_token
+  address = local.secrets.vault_addr
+  token   = local.secrets.vault_token
 }
