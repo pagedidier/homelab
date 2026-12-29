@@ -27,7 +27,7 @@ resource "vault_kv_secret_v2" "cheaps-prod" {
   name  = "cheaps-api/prod/api"
 
   data_json = jsonencode({
-    DATABASE_URL = "mysql://${module.cheaps-api-database.user}:${module.cheaps-api-database.password}@${var.database["database.prod"].endpoint}/${module.cheaps-api-database.database}"
+    DATABASE_URL = "mysql://${module.cheaps-api-database.user}:${module.cheaps-api-database.password}@${var.database_endpoint}/${module.cheaps-api-database.database}"
   })
 }
 
@@ -42,7 +42,7 @@ resource "vault_kv_secret_v2" "cheap-prod-api-database" {
   name  = "cheap/prod/api"
 
   data_json = jsonencode({
-    DATABASE_URL = "mysql://${module.cheap-api-database.user}:${module.cheap-api-database.password}@${var.database["database.prod"].endpoint}/${module.cheap-api-database.database}"
+    DATABASE_URL = "mysql://${module.cheap-api-database.user}:${module.cheap-api-database.password}@${var.database_endpoint}/${module.cheap-api-database.database}"
   })
 }
 
@@ -52,7 +52,7 @@ resource "vault_kv_secret_v2" "navan-dev" {
 
   data_json = jsonencode({
     SPRING_DATASOURCE_USERNAME = module.navan-api-database.user
-    SPRING_DATASOURCE_URL      = "jdbc:mysql://${var.database["database.prod"].endpoint}/${module.navan-api-database.database}?createDatabaseIfNotExist=true"
+    SPRING_DATASOURCE_URL      = "jdbc:mysql://${var.database_endpoint}/${module.navan-api-database.database}?createDatabaseIfNotExist=true"
     SPRING_DATASOURCE_PASSWORD = module.navan-api-database.password
   })
 }

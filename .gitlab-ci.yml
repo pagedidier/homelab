@@ -80,6 +80,9 @@ stages:
 .default_terraform_setup_vault: &terraform_setup_vault
   - cd terraform/vault/infra
   - terraform init -backend-config=backend-config.json
+  # kubernetes provider (vault-approle-credentials secret for external-secrets)
+  - mkdir -p ~/.kube
+  - vault kv get -field=kubeconfig kubernetes/k3s.prod.twop.ch | base64 -d > ~/.kube/config
 
 # vault/infra depends on the generated inventory (servers running the gitlab_registry role)
 .vault_infra_changes: &vault_infra_changes

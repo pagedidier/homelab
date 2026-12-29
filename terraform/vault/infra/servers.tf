@@ -41,7 +41,9 @@ resource "vault_kv_secret_v2" "infomaniak" {
   mount = vault_mount.servers.path
   name  = "${each.key}/infomaniak"
 
-  data_json = jsonencode({
-    "token" : var.infomaniak_token
+  # Bump the version to push a new token
+  data_json_wo = jsonencode({
+    "token" : local.secrets.infomaniak_token
   })
+  data_json_wo_version = 1
 }
