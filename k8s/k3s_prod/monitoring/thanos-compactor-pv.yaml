@@ -1,0 +1,19 @@
+# Compactor scratch space. The k3s nodes only have ~29G disks, too small to download and
+# compact multi-GiB blocks (local-path filled k3s-server03 and caused disk pressure)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: thanos-compactor-pv
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: thanos-compactor-static-nfs
+  claimRef:
+    namespace: monitoring
+    name: data-thanos-compactor-0
+  nfs:
+    server: 192.168.0.92
+    path: /mnt/main/k3s_prod/thanos-compactor
