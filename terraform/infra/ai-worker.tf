@@ -4,8 +4,8 @@ module "ai-worker" {
   node_name = module.proxmox13.proxmox_data.node_name
   ha_nodes  = local.ha_nodes
 
-  init_ssh_keys      = var.init_ssh_keys
-  init_user_username = var.init_user_username
+  init_ssh_keys      = local.init_ssh_keys
+  init_user_username = local.init_user_username
   ram_in_bytes       = 8192
   nb_cpus            = 4
   ip                 = "192.168.11.11/16"

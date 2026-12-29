@@ -1,7 +1,7 @@
 module "vpn" {
   source = "./modules/ct"
 
-  init_ssh_keys = var.init_ssh_keys
+  init_ssh_keys = local.init_ssh_keys
 
   name      = "vpn"
   node_name = module.proxmox11.proxmox_data.node_name
@@ -39,7 +39,7 @@ resource "infomaniak_record" "vpn" {
 module "vpn01" {
   source = "./modules/ct"
 
-  init_ssh_keys = var.init_ssh_keys
+  init_ssh_keys = local.init_ssh_keys
 
   name      = "vpn01"
   node_name = module.proxmox13.proxmox_data.node_name

@@ -100,9 +100,10 @@ resource "proxmox_virtual_environment_vm" "vm" {
 
   description = local.description
 
-  # the init password is only set at creation: existing guests keep the one they were created with
+  # the init user (name, password, keys) is only set at creation:
+  # existing guests keep the one they were created with
   lifecycle {
-    ignore_changes = [initialization[0].user_account[0].password]
+    ignore_changes = [initialization[0].user_account]
   }
 }
 output "vm" {
@@ -147,7 +148,7 @@ resource "vault_kv_secret_v2" "init_user" {
   mount = var.secrets_mount
   name  = "${var.name}/init_user"
   data_json = jsonencode({
-    username = var.init_user_username
+    username = proxmox_virtual_environment_vm.vm.initialization[0].user_account[0].username
     password = random_password.init_user.result
   })
 }

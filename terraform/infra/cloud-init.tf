@@ -9,13 +9,13 @@ resource "proxmox_virtual_environment_file" "user_data_cloud_config" {
     timezone: Europe/Zurich
     users:
       - default
-      - name: ${var.init_user_username}
+      - name: ${local.init_user_username}
         groups:
           - sudo
         shell: /bin/bash
         sudo: ALL=(ALL) NOPASSWD:ALL
         ssh_authorized_keys:
-          ${yamlencode(var.init_ssh_keys)}
+          ${yamlencode(local.init_ssh_keys)}
     package_update: true
     packages:
       - qemu-guest-agent

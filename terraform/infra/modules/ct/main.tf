@@ -66,9 +66,10 @@ resource "proxmox_virtual_environment_container" "ct" {
 
   unprivileged = true
 
-  # the init password is only set at creation: existing guests keep the one they were created with
+  # the init user (name, password, keys) is only set at creation:
+  # existing guests keep the one they were created with
   lifecycle {
-    ignore_changes = [initialization[0].user_account[0].password]
+    ignore_changes = [initialization[0].user_account]
   }
 
 }
