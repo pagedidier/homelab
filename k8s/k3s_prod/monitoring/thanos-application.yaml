@@ -59,10 +59,20 @@ spec:
 
         compactor:
           enabled: true
+          # NFS ignores fsGroup, run as the owner of the share directory
+          podSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+          # Static NFS volume, see thanos-compactor-pv.yaml
           persistence:
             enabled: true
-            storageClass: local-path
-            size: 20Gi
+            storageClass: thanos-compactor-static-nfs
+            size: 100Gi
+          extraArgs:
+            # Stop at 2d blocks, merging into 14d blocks needs tens of GiB of scratch space
+            - --debug.max-compaction-level=3
           retention:
             resolutionRaw: 30d
             resolution5m: 180d
