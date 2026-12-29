@@ -52,7 +52,7 @@ flowchart TB
 .
 ├── .ci/                    CI helper scripts (secret retrieval from Vault)
 ├── .gitlab-ci.yml          Pipeline: infra → ansible → platform → app version bumps
-├── justfile                Local/CI tasks: terraform init/validate, inventory generation
+├── justfile                Local/CI tasks: tofu init/validate, inventory generation
 ├── renovate.json           Automated dependency updates (image tags, providers)
 ├── .pre-commit-config.yaml terraform fmt hook
 │
@@ -182,9 +182,13 @@ MR / push touching terraform/platform → validate_platform → plan_platform �
 ```
 
 - Jobs run on self-hosted GitLab runners (`glrunner`).
-- Secrets: the job logs in to Vault with an AppRole and `.ci/retrieve_secrets.sh` writes the
-  `repos/homelab/*` secrets to files (e.g. `backend-config.json`, `*.tfvars`).
-- Terraform state is stored in GitLab's HTTP backend (`backend "http" {}`).
+- The validate/plan/apply jobs come from the [OpenTofu CI/CD component](https://gitlab.com/components/opentofu)
+  (`validate`, `plan`, `apply` templates, one set per root: `infra`, `vault/infra`, `platform`).
+- Secrets: the plan/apply jobs log in to Vault with an AppRole and `.ci/retrieve_secrets.sh` writes the
+  `repos/homelab/*` secrets to files (e.g. `*.tfvars`); provider credentials are read with ephemeral resources.
+- State is stored in GitLab's HTTP backend (`backend "http" {}`), states `infra`, `vault-infra` and `platform`.
+  In CI `gitlab-tofu` configures it with the job token; locally `just init <project>` does, with
+  `TF_HTTP_USERNAME`/`TF_HTTP_PASSWORD` (GitLab PAT) from `.env`.
 - The platform jobs get the k3s kubeconfig from Vault.
 - Ansible is currently run from a workstation against the generated inventory.
 
