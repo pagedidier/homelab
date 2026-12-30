@@ -3,6 +3,14 @@ services:
     image: gcr.io/cadvisor/cadvisor:v0.47.1
     container_name: cadvisor-lxc
     restart: unless-stopped
+    command:
+      # Only the LXC containers and the Ceph daemons (plus the host root cgroup): the other
+      # host system.slice cgroups were ~80% of the series. The whitelist needs --docker_only
+      - "--docker_only=true"
+      - "--raw_cgroup_prefix_whitelist=/lxc/,/system.slice/system-ceph"
+      # cpuLoad (container_tasks_state, container_cpu_load_average_10s) and the other optional
+      # families are not used; per container cpu, memory, network, filesystem and IO stay
+      - "--enable_metrics=cpu,memory,network,disk,diskIO,oom_event"
     ports:
       - "9163:8080"
     volumes:

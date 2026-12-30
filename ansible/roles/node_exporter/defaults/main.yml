@@ -1,3 +1,10 @@
 node_exporter_version: "1.13.1"
 node_exporter_listen_address: ":9100"
-node_exporter_extra_args: []
+# Virtual interfaces (LXC/VM taps, Proxmox firewall bridges, docker/k3s veths and bridges)
+# make up most of the node_network_* series and churn with every container
+node_exporter_network_device_exclude: "^(veth.*|tap.*|fwbr.*|fwpr.*|fwln.*|cni.*|flannel.*|cali.*|docker.*|br-.*|lo)$"
+node_exporter_extra_args:
+  - "--collector.netdev.device-exclude={{ node_exporter_network_device_exclude }}"
+  - "--collector.netclass.ignored-devices={{ node_exporter_network_device_exclude }}"
+  # go_/process_/promhttp_ metrics of the exporter itself
+  - "--web.disable-exporter-metrics"
