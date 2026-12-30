@@ -83,20 +83,48 @@ resource "helm_release" "external_secrets" {
 }
 
 module "k3s_prod_external_infra_cluster_store" {
-  source = "./modules/external-secrets"
-  role_id = "0459aa97-0bdb-88b6-6c92-f1751c964714"
-  vault_addr = "https://vault.infra.twop.ch"
+  source         = "./modules/external-secrets"
+  role_id        = "0459aa97-0bdb-88b6-6c92-f1751c964714"
+  vault_addr     = "https://vault.infra.twop.ch"
   vault_k8s_name = "k3s_prod"
 }
 
 module "k3s_prod_argo_homelab_repository" {
-  source = "./modules/argocd/repository-secret"
+  source = "./modules/external-secret"
 
   name               = "homelab-repository-es"
   namespace          = "argocd"
-  git_url            = "https://gitlab.com/two-p/infrastructure/homelab.git"
-  vault_secret_key   = "argocd/argocd.twop.ch"
-  secret_store_name  = "vault-infra-backend"
+  target_secret_name = "homelab-repository"
+  remote_key         = "argocd/argocd.twop.ch"
+  data = {
+    token    = "token"
+    username = "username"
+  }
+  template_labels = {
+    "argocd.argoproj.io/secret-type" = "repository"
+  }
+  template_data = {
+    type     = "git"
+    url      = "https://gitlab.com/two-p/infrastructure/homelab.git"
+    password = "{{ .token }}"
+    username = "{{ .username }}"
+  }
+}
+
+# Merged into the argocd-secret created by the Argo CD chart (keeps server.secretkey). Argo CD reads
+# a bcrypt hash; the password itself is in the same Vault secret (terraform/vault/infra/argocd.tf)
+module "k3s_prod_argo_admin_password" {
+  source = "./modules/external-secret"
+
+  name               = "argocd-admin-password-es"
+  namespace          = "argocd"
+  target_secret_name = "argocd-secret"
+  creation_policy    = "Merge"
+  remote_key         = "argocd/argocd.twop.ch"
+  data = {
+    "admin.password"      = "admin_password_bcrypt"
+    "admin.passwordMtime" = "admin_password_mtime"
+  }
 }
 
 # Mounted by the Prometheus sidecar, Store Gateway and Compactor
