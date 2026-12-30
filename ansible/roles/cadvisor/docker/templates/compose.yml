@@ -3,6 +3,12 @@ services:
     image: gcr.io/cadvisor/cadvisor:v0.47.1
     container_name: cadvisor
     restart: unless-stopped
+    command:
+      # Only the docker containers (plus the host root cgroup), not every system.slice/user.slice cgroup
+      - "--docker_only=true"
+      # cpuLoad (container_tasks_state, container_cpu_load_average_10s) and the other optional
+      # families are not used; per container cpu, memory, network, filesystem and IO stay
+      - "--enable_metrics=cpu,memory,network,disk,diskIO,oom_event"
     ports:
       - "9192:8080"
     volumes:
