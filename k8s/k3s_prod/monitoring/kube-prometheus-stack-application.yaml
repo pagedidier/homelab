@@ -32,18 +32,58 @@ spec:
         kubeEtcd:
           enabled: false
 
+        kubeApiServer:
+          serviceMonitor:
+            metricRelabelings:
+              # Chart defaults: drop some buckets of the request latency histograms
+              - action: drop
+                sourceLabels: [__name__, le]
+                regex: (etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?
+              - action: drop
+                sourceLabels: [__name__, le]
+                regex: apiserver_watch_events_dispatch_duration_seconds_bucket;(0\.0005|0\.005|0\.025|0\.05|0\.25|0\.5|2\.5)
+              # Histogram buckets are ~70% of the apiserver series: keep only the ones the default
+              # rules use (SLO/burnrate, certificate expiration), _count/_sum of the others stay
+              - action: replace
+                sourceLabels: [__name__]
+                regex: (apiserver_request_sli_duration_seconds|apiserver_client_certificate_expiration_seconds)_bucket
+                targetLabel: __tmp_keep_bucket
+                replacement: "true"
+              - action: drop
+                sourceLabels: [__name__, __tmp_keep_bucket]
+                regex: .+_bucket;
+              - action: labeldrop
+                regex: __tmp_keep_bucket
+              # k3s runs every component in one binary, so the apiserver /metrics also exposes the
+              # kubelet/kube-proxy/scheduler metrics (the kubelet ones are scraped by the kubelet job)
+              - action: drop
+                sourceLabels: [__name__]
+                regex: (kubelet|kubeproxy|volume|storage|lasso|scheduler|prober)_.*|kubernetes_feature_enabled
+
         kubelet:
           serviceMonitor:
             metricRelabelings:
-              # Chart default: reduce bucket cardinality of kubelet storage operations
+              # Keep only the histogram buckets the default rules use (PLEG relist, pod worker)
+              - action: replace
+                sourceLabels: [__name__]
+                regex: (kubelet_pleg_relist_duration_seconds|kubelet_pod_worker_duration_seconds)_bucket
+                targetLabel: __tmp_keep_bucket
+                replacement: "true"
               - action: drop
-                sourceLabels: [__name__, le]
-                regex: (csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?
+                sourceLabels: [__name__, __tmp_keep_bucket]
+                regex: .+_bucket;
+              - action: labeldrop
+                regex: __tmp_keep_bucket
               # k3s runs every component in one binary, so the kubelet /metrics also exposes the
               # apiserver/etcd/scheduler metrics already scraped by the apiserver job
               - action: drop
                 sourceLabels: [__name__]
                 regex: (apiserver|etcd|scheduler|apiextensions|workqueue)_.*
+              # client/controller internals, not used by the rules (rest_client_requests_total is kept
+              # for the kubelet dashboard)
+              - action: drop
+                sourceLabels: [__name__]
+                regex: rest_client_(request_duration_seconds|request_size_bytes|response_size_bytes|rate_limiter_duration_seconds)_.*|(lasso|watch_cache)_.*|kubernetes_feature_enabled
 
         # node_exporter already runs on every host through the ansible role (port 9100)
         nodeExporter:
@@ -71,6 +111,11 @@ spec:
               - /
 
           prometheusSpec:
+            # Homelab: 1 min resolution is enough and halves the samples stored locally and in S3.
+            # The default rules use 5m windows; Grafana's datasource timeInterval follows this value
+            scrapeInterval: 60s
+            evaluationInterval: 60s
+
             # Long term storage is S3 through the Thanos sidecar. Keep 60d locally until the
             # historical blocks are uploaded, then drop to a few days (see monitoring/README.md)
             retention: 60d
