@@ -69,6 +69,12 @@ resource "kubernetes_role_v1" "gitlab_deployment_pipeline_role" {
   }
 
   rule {
+    api_groups = ["gateway.networking.k8s.io"]
+    resources  = ["httproutes"]
+    verbs      = ["create", "delete", "get", "list", "patch", "update", "watch"]
+  }
+
+  rule {
     api_groups = ["traefik.containo.us"]
     resources  = ["middlewares"]
     verbs      = ["create", "delete", "get", "list", "patch", "update", "watch"]
