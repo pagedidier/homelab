@@ -22,6 +22,25 @@ spec:
           default: true
         protocol: TCP
 
+    providers:
+      kubernetesGateway:
+        enabled: true
+
+    # Listener ports must match the entrypoint ports above. The chart default (8000) is the
+    # dashboard entrypoint here. TLS is terminated by HAProxy on the NLB, so HTTP only
+    gateway:
+      listeners:
+        web:
+          port: 80
+          protocol: HTTP
+          namespacePolicy:
+            from: All
+        web-private:
+          port: 81
+          protocol: HTTP
+          namespacePolicy:
+            from: All
+
     api:
       insecure: true
       dashboard: true
