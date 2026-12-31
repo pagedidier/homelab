@@ -41,7 +41,7 @@ include:
       rules: &infra_rules
         - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
           changes: &infra_changes
-            - terraform/infra/**
+            - terraform/infra/**/*
         - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
           changes: *infra_changes
   - component: $CI_SERVER_FQDN/components/opentofu/plan@5.3.0
@@ -70,11 +70,11 @@ include:
       rules:
         - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
           changes: &vault_infra_changes
-            - terraform/vault/**
-            - terraform/infra/**
-            - ansible/playbooks/servers/**
-            - ansible/roles/*/meta/**
-            - ansible/roles/*/*/meta/**
+            - terraform/vault/**/*
+            - terraform/infra/**/*
+            - ansible/playbooks/servers/**/*
+            - ansible/roles/*/meta/**/*
+            - ansible/roles/*/*/meta/**/*
             - terraform/platform/role_exporter.py
         - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
           changes: *vault_infra_changes
@@ -104,11 +104,11 @@ include:
       rules:
         - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
           changes: &platform_changes
-            - terraform/platform/**
-            - terraform/infra/**
-            - ansible/playbooks/servers/**
-            - ansible/roles/*/meta/**
-            - ansible/roles/*/*/meta/**
+            - terraform/platform/**/*
+            - terraform/infra/**/*
+            - ansible/playbooks/servers/**/*
+            - ansible/roles/*/meta/**/*
+            - ansible/roles/*/*/meta/**/*
         - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
           changes: *platform_changes
   - component: $CI_SERVER_FQDN/components/opentofu/plan@5.3.0
@@ -230,10 +230,10 @@ apply_platform:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
       changes:
-        - terraform/infra/**
-        - ansible/playbooks/servers/**
-        - ansible/roles/*/meta/**
-        - ansible/roles/*/*/meta/**
+        - terraform/infra/**/*
+        - ansible/playbooks/servers/**/*
+        - ansible/roles/*/meta/**/*
+        - ansible/roles/*/*/meta/**/*
         - terraform/platform/role_exporter.py
 
 generate_inventory_infra:
