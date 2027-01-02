@@ -110,6 +110,20 @@ spec:
             paths:
               - /
 
+          # Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
+          # higher priority, so this route only receives traffic once the Ingress is disabled
+          route:
+            main:
+              enabled: true
+              parentRefs:
+                - group: gateway.networking.k8s.io
+                  kind: Gateway
+                  name: traefik-gateway
+                  namespace: kube-system
+                  sectionName: web-private
+              hostnames:
+                - prometheus.twop.ch
+
           prometheusSpec:
             # Homelab: 1 min resolution is enough and halves the samples stored locally and in S3.
             # The default rules use 5m windows; Grafana's datasource timeInterval follows this value
