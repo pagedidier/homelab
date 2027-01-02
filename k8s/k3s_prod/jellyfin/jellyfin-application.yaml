@@ -28,19 +28,6 @@ spec:
             - name: JELLYFIN_PublishedServerUrl
               value: https://jellyfin.twop.ch
 
-        ingress:
-          enabled: true
-          className: traefik
-          annotations:
-            traefik.ingress.kubernetes.io/router.entrypoints: web-private
-          hosts:
-            - host: jellyfin.twop.ch
-              paths:
-                - path: /
-                  pathType: Prefix
-
-        # Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
-        # higher priority, so this route only receives traffic once the Ingress is disabled
         httpRoute:
           enabled: true
           parentRefs:
