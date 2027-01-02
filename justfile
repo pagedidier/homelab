@@ -6,6 +6,8 @@ set dotenv-load := true
 projects := "infra platform vault/infra"
 venv := ".venv"
 python := "python3"
+# CI installs py3-yaml with apk and uses the system python, no venv or pip needed
+py := if env("CI", "") != "" { python } else { venv + "/bin/python" }
 script := "role_exporter.py"
 script_dir := "terraform/platform"
 
@@ -20,7 +22,11 @@ export TF_HTTP_PASSWORD := env("TF_HTTP_PASSWORD", env("CI_JOB_TOKEN", ""))
 venv:
     {{ python }} -m venv {{ venv }}
 
-install: venv
+install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -n "${CI:-}" ]] && exit 0
+    [[ -d {{ venv }} ]] || {{ python }} -m venv {{ venv }}
     {{ venv }}/bin/pip install --upgrade pip
     {{ venv }}/bin/pip install pyyaml
 
@@ -50,15 +56,18 @@ init project: (_check project)
         -backend-config="unlock_method=DELETE" \
         -backend-config="retry_wait_min=5"
 
+# Reads the inventory output straight from the GitLab state API: no `tofu init`, so no
+# provider downloads (same as `tofu output -raw inventory`)
 generate_inventory_infra:
-    just init infra
-    tofu -chdir=terraform/infra output -raw inventory > ansible/inventory/inventory.yaml
+    curl -fsS -u "$TF_HTTP_USERNAME:$TF_HTTP_PASSWORD" \
+        "{{ gitlab_api }}/projects/{{ gitlab_project }}/terraform/state/infra" \
+        | jq -ej '.outputs.inventory.value' > ansible/inventory/inventory.yaml
 
 generate_inventory_platform: generate_inventory_infra install
-    cd {{ script_dir }} && ../../{{ venv }}/bin/python {{ script }} > inventory.yaml
+    cd {{ script_dir }} && {{ if py == python { python } else { "../../" + py } }} {{ script }} > inventory.yaml
 
 generate_inventory_vault: generate_inventory_infra install
-    {{ venv }}/bin/python {{ script_dir }}/{{ script }} > terraform/vault/infra/inventory.yaml
+    {{ py }} {{ script_dir }}/{{ script }} > terraform/vault/infra/inventory.yaml
 
 # Resource recommendations from Thanos (k8s/k3s_prod/monitoring), history in hours
 krr history="168" *args="":

@@ -132,7 +132,7 @@ include:
   pull_policy: if-not-present
 
 .install_just: &install_just
-  - apk add --no-cache just bash python3 py3-pip
+  - apk add --no-cache just bash python3 py3-yaml
 
 .install_vault: &install_vault
   - apk add --no-cache curl unzip
@@ -182,43 +182,57 @@ include:
   - mkdir -p ~/.kube
   - vault kv get -field=kubeconfig kubernetes/k3s.prod.twop.ch | base64 -d > ~/.kube/config
 
+# The runner has no shared cache (each job is a fresh pod), so the components' .terraform/
+# cache was never restored but still cost ~15s to archive per job: disable it.
+# plan jobs don't wait for validate (needs: []) so both run in parallel.
 plan_infra:
-  needs: [ validate_infra ]
+  needs: []
+  cache: []
   before_script: *tofu_setup_infra
 
+validate_infra:
+  cache: []
+
 apply_infra:
+  cache: []
   needs: [ plan_infra ]
   before_script: *tofu_setup_infra
 
 validate_vault:
+  cache: []
   before_script:
     - *install_just
     - just generate_inventory_vault
 
 plan_vault:
-  needs: [ validate_vault ]
+  needs: []
+  cache: []
   before_script:
     - *tofu_setup_kube
     - *install_just
     - just generate_inventory_vault
 
 apply_vault:
+  cache: []
   needs: [ plan_vault ]
   before_script: *tofu_setup_kube
 
 validate_platform:
+  cache: []
   before_script:
     - *install_just
     - just generate_inventory_platform
 
 plan_platform:
-  needs: [ validate_platform ]
+  needs: []
+  cache: []
   before_script:
     - *tofu_setup_kube
     - *install_just
     - just generate_inventory_platform
 
 apply_platform:
+  cache: []
   needs: [ plan_platform ]
   before_script: *tofu_setup_kube
 
