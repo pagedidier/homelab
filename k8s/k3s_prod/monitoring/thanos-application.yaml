@@ -49,6 +49,23 @@ spec:
                     - path: /
                       pathType: Prefix
 
+          # Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
+          # higher priority, so this route only receives traffic once the Ingress is disabled
+          httpRoute:
+            enabled: true
+            parentRefs:
+              - group: gateway.networking.k8s.io
+                kind: Gateway
+                name: traefik-gateway
+                namespace: kube-system
+                sectionName: web-private
+            hostnames:
+              - thanos.twop.ch
+            matches:
+              - path:
+                  type: PathPrefix
+                  value: /
+
         storegateway:
           enabled: true
           replicaCount: 1
@@ -81,6 +98,15 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: monitoring
+  # The chart renders the HTTPRoute backendRefs without group, kind and weight, which the API server
+  # defaults: ignore them to avoid a permanent diff
+  ignoreDifferences:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions:
+        - .spec.rules[].backendRefs[].group
+        - .spec.rules[].backendRefs[].kind
+        - .spec.rules[].backendRefs[].weight
   syncPolicy:
     automated:
       prune: true
