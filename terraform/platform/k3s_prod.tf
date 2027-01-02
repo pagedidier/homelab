@@ -60,9 +60,9 @@ resource "kubernetes_secret_v1" "vault_token" {
 }
 
 resource "helm_release" "argocd" {
-  name             = "argocd"
-  repository       = "https://argoproj.github.io/argo-helm"
-  chart            = "argo-cd"
+  name       = "argocd"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-cd"
   # Pinned so an apply doesn't upgrade Argo CD to the latest chart
   version          = "10.9.2"
   namespace        = "argocd"
