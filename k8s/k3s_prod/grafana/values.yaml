@@ -32,3 +32,17 @@ ingress:
   hosts:
     - grafana.twop.ch
   path: /
+
+# Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
+# higher priority, so this route only receives traffic once the Ingress is disabled
+route:
+  main:
+    enabled: true
+    parentRefs:
+      - group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
+        namespace: kube-system
+        sectionName: web-private
+    hostnames:
+      - grafana.twop.ch
