@@ -1,0 +1,28 @@
+# Runs next to webapp-ingress.yml during the migration to the Gateway API. Traefik gives the Ingress router a
+# higher priority, so this route only receives traffic once the Ingress is removed.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Chart.Name }}-webapp-httproute-{{ .Values.environment }}
+spec:
+  # group, kind and weight are the API defaults, set explicitly to avoid a permanent diff in Argo CD.
+  # The listeners of the Traefik Gateway are named after the entrypoints (web, web-private)
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: traefik-gateway
+      namespace: kube-system
+      sectionName: {{ .Values.entrypoint }}
+  hostnames:
+    - "{{ .Values.domain }}"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: {{ .Chart.Name }}-webapp-service-{{ .Values.environment }}
+          port: 80
+          weight: 1
