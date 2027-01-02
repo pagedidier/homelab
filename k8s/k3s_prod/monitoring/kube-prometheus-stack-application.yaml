@@ -100,18 +100,6 @@ spec:
           thanosService:
             enabled: true
 
-          ingress:
-            enabled: true
-            ingressClassName: traefik
-            annotations:
-              traefik.ingress.kubernetes.io/router.entrypoints: web-private
-            hosts:
-              - prometheus.twop.ch
-            paths:
-              - /
-
-          # Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
-          # higher priority, so this route only receives traffic once the Ingress is disabled
           route:
             main:
               enabled: true

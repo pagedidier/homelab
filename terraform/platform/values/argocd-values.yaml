@@ -1,20 +1,4 @@
 server:
-  ingress:
-    enabled: true
-    ingressClassName: traefik
-
-    annotations:
-      traefik.ingress.kubernetes.io/router.entrypoints: web-private
-
-    hostname: argocd.twop.ch
-
-    paths:
-      - /
-
-    pathType: Prefix
-
-  # Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
-  # higher priority, so this route only receives traffic once the Ingress is disabled
   # Backend is the http service port, the chart picks it because configs.params server.insecure is true
   httproute:
     enabled: true

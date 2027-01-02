@@ -37,20 +37,6 @@ spec:
               enabled: true
             static:
               - dnssrv+_grpc._tcp.kube-prometheus-stack-thanos-discovery.monitoring.svc.cluster.local
-          ingress:
-            http:
-              enabled: true
-              className: traefik
-              annotations:
-                traefik.ingress.kubernetes.io/router.entrypoints: web-private
-              hosts:
-                - host: thanos.twop.ch
-                  paths:
-                    - path: /
-                      pathType: Prefix
-
-          # Runs next to the Ingress during the migration to the Gateway API. Traefik gives the Ingress router a
-          # higher priority, so this route only receives traffic once the Ingress is disabled
           httpRoute:
             enabled: true
             parentRefs:
